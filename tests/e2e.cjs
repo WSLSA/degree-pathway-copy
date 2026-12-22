@@ -1074,8 +1074,8 @@ async function renderPdf(page, key, mode, orient, file) {
   await ed.click(`#slot-${consult} [data-action="cremove"]`);
   check(await ed.evaluate(() => !WSLSA.context().slots.some(s => s.code === 'ACCT 3011')) && /Removed the Year 3 Autumn slot \(ACCT 3011\)/.test(await ed.textContent('#toast')), 'Remove should take the card out');
   const kinds = await ed.$$eval('#year-3 .session[data-s="Autumn"] .add-menu [data-action="cadd"]', b => b.map(x => x.textContent));
-  check(JSON.stringify(kinds) === JSON.stringify(['Subject slot (any WSU subject)', 'LLB Alternate slot', 'Choice: Alternate Accounting subject']), `+ Add slot should offer the pathway's kinds of slot, got ${JSON.stringify(kinds)}`);
-  await ed.click('#year-3 .session[data-s="Autumn"] [data-action="cadd"][data-o]');
+  check(JSON.stringify(kinds) === JSON.stringify(['Subject slot (any WSU subject)', 'Core law subject slot', 'LLB Alternate slot', 'Choice: Alternate Accounting subject']), `+ Add slot should offer the pathway's kinds of slot, got ${JSON.stringify(kinds)}`);
+  await ed.click('#year-3 .session[data-s="Autumn"] [data-action="cadd"][data-o]:not([data-o="law"])');
   check(await ed.evaluate(() => WSLSA.context().slots.some(s => s.year === 3 && s.session === 'Autumn' && s.pending && s.orig && s.orig.kind === 'llb')), 'an LLB Alternate slot should be added to Year 3 Autumn');
   await ed.click('[data-action="cyear"]');
   check(await ed.evaluate(() => WSLSA.context().slots.filter(s => s.year === 6).length) === 8, '+ Add a year should add Year 6 with open slots');
@@ -2952,14 +2952,40 @@ async function renderPdf(page, key, mode, orient, file) {
   await hb.fill('#pick-q', 'LAWS 4010');
   await hb.click('#pick-results [data-action="cpick"][data-code="LAWS 4010"]');
   const typeOpts = await hb.$$eval(`#slot-${wrong} .type-sel option`, o => o.map(x => x.textContent + (x.selected ? '*' : '')));
-  check(JSON.stringify(typeOpts) === JSON.stringify(['Any WSU subject*', 'LLB Alternate', 'Alternate Accounting subject']), `a card should offer the kinds of slot it can be, got ${JSON.stringify(typeOpts)}`);
-  const llbRow = await hb.$eval(`#slot-${wrong} .type-sel option:nth-child(2)`, o => o.value);
+  check(JSON.stringify(typeOpts) === JSON.stringify(['Any WSU subject*', 'Core law subject', 'LLB Alternate', 'Alternate Accounting subject']), `a card should offer the kinds of slot it can be, got ${JSON.stringify(typeOpts)}`);
+  const llbRow = await hb.$eval(`#slot-${wrong} .type-sel option:nth-child(3)`, o => o.value);
   await hb.selectOption(`#slot-${wrong} .type-sel`, llbRow);
   const typed = await hb.evaluate(() => { const c = WSLSA.context(); const x = c.slots.find(y => y.code === 'LAWS 4010'); const el = document.getElementById('slot-' + x.id); return { kind: x.orig && x.orig.kind, label: x.typeLabel, slots: c.slots.length, sel: el.querySelector('.type-sel').selectedOptions[0].textContent, open: el.classList.contains('is-open'), llb: Array.from(document.querySelectorAll('#tracker .tk-llb .track-num')).map(n => n.textContent).join('') }; });
   check(typed.kind === 'llb' && typed.label === 'LLB Alternate' && typed.slots === 41 && typed.sel === 'LLB Alternate' && typed.open && /60 CP/.test(typed.llb) && /LAWS 4010 now counts as LLB Alternate/.test(await hb.textContent('#toast')), `changing the type should keep the card and its subject and count it as an LLB Alternate, got ${JSON.stringify(typed)}`);
   check(!(await hb.$(`#slot-${await hb.evaluate(() => WSLSA.context().slots.find(x => x.code === 'LAWS 1003').id)} .type-sel`)), 'a core subject should not offer a type');
   for (let i = 0; i < 3; i++) await hb.click('#section-tools [data-action="undo"]');
   check(await hb.evaluate(() => !WSLSA.context().edit), 'Undo should take the type change, the subject and the slot back');
+  // a core law subject can be added as one: LAWS 4004 for a student who started before 2027 counts as Law core, on the
+  // card, in the tracker and in a shared link, and a card set as something else can be made one
+  const cl = await newPage(browser);
+  await cl.goto(APP);
+  await cl.evaluate(() => { localStorage.clear(); WSLSA.setNow('2026-11-09'); WSLSA.select('2785|BASE'); });
+  await cl.selectOption('#sel-cohort', 'pre2027');
+  const was4004 = await cl.evaluate(() => { const x = WSLSA.context().slots.find(s => s.code === 'LAWS 4004' || s.code === 'LAWS 3100'); return x && x.id; });
+  await cl.click(`#slot-${was4004} [data-action="cremove"]`);
+  const lawCP = () => cl.evaluate(() => +/\/ (\d+)/.exec(document.querySelector('#tracker .tk-law .track-num').textContent)[1]);
+  const lawWas = await lawCP();
+  await cl.click('#year-3 .session[data-s="Spring"] .add-menu [data-o="law"]');
+  const coreId = await cl.evaluate(() => { const c = WSLSA.context(); return c.slots[c.slots.length - 1].id; });
+  check(/LAW CORE/.test(await cl.textContent('#slot-' + coreId)) && await lawCP() === lawWas + 10, 'a core law slot should be added and count as Law core');
+  await cl.click(`#slot-${coreId} [data-action="picker-open"]`);
+  check(/Core law subjects/.test(await cl.textContent('#pick-results')) && !(await cl.$('#pick-results [data-code="LAWS 3099"]')), 'its picker should list the core law subjects of the Handbook in use');
+  await cl.fill('#pick-q', 'LAWS 4004');
+  const free = await cl.$eval('#pick-results [data-code="LAWS 4004"]', b => !b.disabled);
+  if (free) await cl.click('#pick-results [data-code="LAWS 4004"]');
+  const coreNow = () => cl.evaluate(() => { const x = WSLSA.context().slots.find(s => s.code === 'LAWS 4004' && s.orig && s.orig.kind === 'core'); return x ? x.typeLabel + '|' + document.querySelector('#slot-' + x.id + ' .type-sel').selectedOptions[0].textContent : ''; });
+  check(free && /\|Core law subject$/.test(await coreNow()), `LAWS 4004 should go in as a core law subject, got ${free} ${await coreNow()}`);
+  const coreLink = await cl.evaluate(() => WSLSA.linkText());
+  check(/LAWS4004::L/.test(coreLink), 'a shared link should carry the core law slot, got ' + coreLink);
+  await cl.reload();
+  check(/\|Core law subject$/.test(await coreNow()), 'and still be one after a reload');
+  check(cl.errors.length === 0, 'Core law checks console errors: ' + cl.errors.join('; '));
+  await cl.close();
   // the laptop dock keeps its whole progress line, and the Edit pill and hidden tools behave
   await hb.setViewportSize({ width: 1180, height: 900 });
   check(await hb.evaluate(() => { const m = document.getElementById('progress-meta'); const t = Array.from(document.querySelectorAll('#tracker .track-item')); return m.getBoundingClientRect().width > 60 && t.length === 4 && new Set(t.map(x => Math.round(x.getBoundingClientRect().top))).size === 1; }), 'a laptop should show the progress details, and the requirement meters on one line');

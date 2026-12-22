@@ -344,14 +344,15 @@ body:not([data-page="plan"]) .progress .bar { margin-bottom: 0; }
 .dm-many .dm-y small { display: none; }
 .dm-many .dm-s { min-width: 24px; padding: 0 2px; font-size: 12px; }
 
-/* where there is room, each session's name stands under its own stack */
-@media (min-width: 1341px) {
-  .dm-list:not(.dm-many) .dm-edge { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 clamp(6px, 1vw, 14px); }
-  .dm-list:not(.dm-many) .dm-y { grid-area: 1 / 1; justify-self: start; }
-  .dm-list:not(.dm-many) .dm-s { grid-row: 1; justify-self: start; margin-left: -6px; }
-  .dm-list:not(.dm-many) .dm-s:nth-child(2) { grid-column: 1; justify-self: end; margin: 0; }
-  .dm-list:not(.dm-many) .dm-s:nth-child(3) { grid-column: 2; }
-  .dm-list:not(.dm-many) .dm-s:nth-child(4) { grid-column: 3; }
+/* the year has a line to itself and each session's name stands under its own stack, so neither can run into the other */
+@media (min-width: 901px) {
+  :root { --edge-h: 52px; }
+  .dm-edge { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-content: center; gap: 0 clamp(6px, 1vw, 14px); height: 52px; }
+  .dm-y, .dm-s { min-height: 24px; justify-self: start; }
+  .dm-y { grid-column: 1 / -1; }
+  .dm-s { margin-left: -6px; }
+  .dm-many .dm-edge { gap: 0 2px; }
+  .dm-many .dm-s { margin-left: -2px; }
 }
 
 /* ---------------------------------------------------------------- the desk: what to do next, in three plain columns */

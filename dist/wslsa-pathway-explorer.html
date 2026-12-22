@@ -367,14 +367,15 @@ body:not([data-page="plan"]) .progress .bar { margin-bottom: 0; }
 .dm-many .dm-y small { display: none; }
 .dm-many .dm-s { min-width: 24px; padding: 0 2px; font-size: 12px; }
 
-/* where there is room, each session's name stands under its own stack */
-@media (min-width: 1341px) {
-  .dm-list:not(.dm-many) .dm-edge { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 clamp(6px, 1vw, 14px); }
-  .dm-list:not(.dm-many) .dm-y { grid-area: 1 / 1; justify-self: start; }
-  .dm-list:not(.dm-many) .dm-s { grid-row: 1; justify-self: start; margin-left: -6px; }
-  .dm-list:not(.dm-many) .dm-s:nth-child(2) { grid-column: 1; justify-self: end; margin: 0; }
-  .dm-list:not(.dm-many) .dm-s:nth-child(3) { grid-column: 2; }
-  .dm-list:not(.dm-many) .dm-s:nth-child(4) { grid-column: 3; }
+/* the year has a line to itself and each session's name stands under its own stack, so neither can run into the other */
+@media (min-width: 901px) {
+  :root { --edge-h: 52px; }
+  .dm-edge { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-content: center; gap: 0 clamp(6px, 1vw, 14px); height: 52px; }
+  .dm-y, .dm-s { min-height: 24px; justify-self: start; }
+  .dm-y { grid-column: 1 / -1; }
+  .dm-s { margin-left: -6px; }
+  .dm-many .dm-edge { gap: 0 2px; }
+  .dm-many .dm-s { margin-left: -2px; }
 }
 
 /* ---------------------------------------------------------------- the desk: what to do next, in three plain columns */
@@ -1555,6 +1556,10 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     return cohort === 'pre2027' && year <= last ? old : LEGACY_EQUIVALENTS[old];
   }
   function startedBefore(start) { return !!start && start < START_YEAR; }
+  // A slot for a core law subject that is not one of the pathway's own rows, such as LAWS 4004 for a student who started
+  // before 2027. It is stored under its own id, and counts towards Law core whatever subject it holds.
+  const CORE_LAW = { id: 'law', kind: 'core', type: 'Law', title: 'Core law subject', cp: 10, pool: null, options: null };
+  function slotRow(tpl, id) { return !id || !tpl ? null : id === CORE_LAW.id ? CORE_LAW : PATH[tpl].find(function (r) { return r.id === id; }) || null; }
   function isNewCore(row) { return !!row && row.kind === 'fixed' && NEW_2027_CORES.indexOf(row.code) >= 0; }
   function cohortSet(name, value, note) {
     return '<fieldset class="cohort-set"><legend>Cohort Structure</legend>' + ['pre2027', '2027'].map(function (c) {
@@ -1872,7 +1877,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const cp = Math.round(+x.cp);
     return {
       y: y, s: x.s, code: filled ? code : '', title: filled ? title : '', cp: cp >= 0 && cp <= 80 ? cp : 10,
-      o: tpl && typeof x.o === 'string' && PATH[tpl].some(function (r) { return r.id === x.o; }) ? x.o : '',
+      o: tpl && typeof x.o === 'string' && slotRow(tpl, x.o) ? x.o : '',
       done: !!x.done,
     };
   }
@@ -2088,7 +2093,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
         return;
       }
       flush();
-      const f = [x.code ? linkCode(x.code) : '', x.cp !== (t ? t.cp : 10) ? String(x.cp) : '', i >= 0 ? String(i) : '', x.title ? enc(x.title) : ''];
+      const f = [x.code ? linkCode(x.code) : '', x.cp !== (t ? t.cp : 10) ? String(x.cp) : '', i >= 0 ? String(i) : x.o === CORE_LAW.id ? 'L' : '', x.title ? enc(x.title) : ''];
       while (f.length && !f[f.length - 1]) f.pop();
       items.push(x.y + SESS_LETTER[x.s] + (f.length ? ':' + f.join(':') : ''));
     });
@@ -2242,7 +2247,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
       const m = /^(\d+)([ASU])(?::(.*))?$/.exec(it);
       if (!m) return;
       const v = (m[3] || '').split(':');
-      const t = v[2] ? base[+v[2]] || null : null;
+      const t = v[2] === 'L' ? { o: CORE_LAW.id, cp: CORE_LAW.cp } : v[2] ? base[+v[2]] || null : null;
       const x = { y: +m[1], s: LETTER_SESS[m[2]], code: dec(v[0] || ''), cp: v[1] ? +v[1] : t ? t.cp : 10, o: t ? t.o : '', title: dec(v[3] || ''), done: false };
       for (let n = rep ? +rep[2] : 1; n > 0 && slots.length < MAX_SLOTS; n--) slots.push(Object.assign({}, x));
     });
@@ -2606,7 +2611,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const choices = reqs.filter(function (r) { return !r.by && r.type === 'choice'; });
     const size = function (r) { return r.list ? Object.keys(r.list).length : Infinity; };
     pool.filter(function (x) { return !used[x.id] && !x.pending; }).map(function (x) {
-      return { x: x, fits: choices.filter(function (r) { return !r.list || r.list[x.code]; }).sort(function (a, b) { return size(a) - size(b); }) };
+      return { x: x, fits: choices.filter(function (r) { return !r.list || (r.list[x.code] && x.orig !== CORE_LAW); }).sort(function (a, b) { return size(a) - size(b); }) };
     }).filter(function (m) { return m.fits.length; }).sort(function (a, b) { return a.fits.length - b.fits.length; }).forEach(function (m) {
       const r = m.fits.find(function (q) { return !q.by; });
       if (r) { r.by = m.x; used[m.x.id] = 1; }
@@ -2810,11 +2815,12 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     // template core subjects keep their colour; anything the student changed or chose turns gold
     if (orig && (orig.kind === 'fixed' || orig.kind === 'option') && !same && !twin) s.replaced = orig;
     if (filled && (same || twin)) s.cardClass = kindClass({ kind: orig.kind, group: typeGroup(orig.type) });
+    else if (filled && orig === CORE_LAW) s.cardClass = 'k-law';
     else if (filled && orig) s.chosen = true;
     else if (filled) s.cardClass = /^LAWS /.test(x.code) ? 'k-law' : 'k-nonlaw';
     s.typeLabel = orig ? typeLabel(orig, opt) : filled ? (/^LAWS /.test(x.code) ? 'Law' : 'Non-law') : 'Open slot';
     const ok = orig ? orig.kind : '';
-    s.pendingCode = ok === 'llb' ? 'LLB ALT' : ok === 'elective' ? 'ELECTIVE' : ok === 'pool' || ok === 'inline' ? 'CHOICE' : 'OPEN';
+    s.pendingCode = ok === 'llb' ? 'LLB ALT' : ok === 'elective' ? 'ELECTIVE' : ok === 'pool' || ok === 'inline' ? 'CHOICE' : ok === 'core' ? 'LAW CORE' : 'OPEN';
     s.pendingLabel = orig && ok !== 'fixed' && ok !== 'option' ? pendingPrintTitle({ kind: ok, raw: orig }) : orig ? 'Open slot (was ' + orig.code + ')' : 'Open slot: subject to choose';
     return s;
   }
@@ -2828,7 +2834,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     });
     const opt = topt || BLANK_OPT;
     const origById = {};
-    if (plan.tpl) PATH[plan.tpl].forEach(function (r) { origById[r.id] = r; });
+    if (plan.tpl) { PATH[plan.tpl].forEach(function (r) { origById[r.id] = r; }); origById[CORE_LAW.id] = CORE_LAW; }
     // in the pre-2027 structure a slot where a core subject new in 2027 stood is an LLB Alternate slot
     const llb = plan.tpl && cohortOf(plan) === 'pre2027' ? PATH[plan.tpl].find(function (r) { return r.kind === 'llb'; }) : null;
     const slots = plan.slots.map(function (x, i) {
@@ -3892,7 +3898,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   });
   // + Add slot: a slot for any subject, or one tied to the pathway's own kinds of choice
   function kindLabel(r) {
-    return !r ? '' : r.kind === 'llb' ? 'LLB Alternate slot' : ownChoice(r) ? r.type + ' subject slot' : r.kind === 'elective' ? 'Elective slot' : r.kind === 'option' ? 'Major option slot' : r.kind === 'pool' ? 'Choice: ' + cleanPoolTitle(r.title) : '';
+    return !r ? '' : r === CORE_LAW ? 'Core law subject slot' : r.kind === 'llb' ? 'LLB Alternate slot' : ownChoice(r) ? r.type + ' subject slot' : r.kind === 'elective' ? 'Elective slot' : r.kind === 'option' ? 'Major option slot' : r.kind === 'pool' ? 'Choice: ' + cleanPoolTitle(r.title) : '';
   }
   // The kind of slot a card is, changed on the card itself: a subject put in as any WSU subject that should have been an
   // LLB Alternate, say, is set right without taking the card out and adding it again.
@@ -3911,7 +3917,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const s = lastCtx.byId[sid];
     const plan = editPlan();
     if (!s || !plan) return;
-    const row = o && plan.tpl ? PATH[plan.tpl].find(function (r) { return r.id === o; }) : null;
+    const row = slotRow(plan.tpl, o);
     const x = plan.slots[s.idx];
     const name = s.pending ? 'The ' + where(s) + ' slot' : s.code;
     noteChange('changed what ' + (s.pending ? 'a slot' : s.code) + ' counts as');
@@ -3919,7 +3925,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     if (!x.code) x.cp = row ? row.cp : 10;
     ui.openCard = sid;
     renderMoving(function () { flashSlot(sid, true); });
-    toast(name + ' now counts as ' + (row ? kindLabel(row).replace(/ slot$/, '').replace(/^Choice: /, 'a choice from ') : 'any WSU subject') + '.', { action: 'undo', label: 'Undo' });
+    toast(name + ' now counts as ' + (row === CORE_LAW ? 'a core law subject' : row ? kindLabel(row).replace(/ slot$/, '').replace(/^Choice: /, 'a choice from ') : 'any WSU subject') + '.', { action: 'undo', label: 'Undo' });
   }
   function slotKinds(ctx) {
     const key = ctx.custom ? ctx.plan.tpl : ctx.key;
@@ -3932,6 +3938,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
       seen[label] = 1;
       out.push({ o: r.id, label: label });
     });
+    if (PATH[key].some(function (r) { return r.kind === 'fixed' && r.type === 'Law'; })) out.unshift({ o: CORE_LAW.id, label: kindLabel(CORE_LAW) });
     return out;
   }
   function addSlotTool(ctx, y, sess) {
@@ -6490,7 +6497,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const t = structureRows(tpl);
     const items = c.guide ? c.guide.items : [];
     const isAlt = function (s) { return !s.pending && (t.alt[s.code] && s.orig && s.orig.kind === 'llb' || (cohort === 'pre2027' && NEW_2027_CORES.indexOf(s.code) >= 0) || (s.orig && s.orig.kind === 'llb')); };
-    const isCore = function (s) { return !s.pending && /^LAWS /.test(s.code) && !isAlt(s) && !!s.orig && (s.orig.kind === 'fixed' || s.orig.kind === 'option') && typeGroup(s.orig.type) === 'law'; };
+    const isCore = function (s) { return !s.pending && /^LAWS /.test(s.code) && !isAlt(s) && !!s.orig && (s.orig.kind === 'fixed' || s.orig.kind === 'option' || s.orig.kind === 'core') && typeGroup(s.orig.type) === 'law'; };
     const deg = DEG[tpl.split('|')[0]];
     const parts = effectiveStructure(deg, cohort);
     const core = parts.find(function (p) { return /^Core - Laws/.test(p.component); }) || parts.find(function (p) { return p.component === 'Core'; });
@@ -7202,6 +7209,16 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     if (!o || !t) return [];
     const entry = function (code) { return t.byCode[code] || GLOBAL_BY_CODE[code]; };
     if (o.kind === 'fixed') return [entry(o.code)].filter(Boolean);
+    if (o === CORE_LAW) {
+      const pre = ctxCohort(ctx) === 'pre2027';
+      const codes = [];
+      PATH[ctx.plan.tpl].forEach(function (r) {
+        if (r.kind !== 'fixed' || r.type !== 'Law' || (pre && isNewCore(r))) return;
+        if (pre && LEGACY_OF[r.code]) codes.push(LEGACY_OF[r.code]);
+        codes.push(r.code);
+      });
+      return codes.map(function (code) { return entry(code) || EXTRA_BY_CODE[code]; }).filter(Boolean);
+    }
     if (o.kind === 'inline') return o.options.map(function (x) { return entry(x.code); }).filter(Boolean);
     const comps = o.kind === 'llb' || o.kind === 'elective' ? [t.llbComponent] : o.pool || [];
     const seen = {};
@@ -7214,6 +7231,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   function suggestionsHead(s) {
     const k = s.orig.kind;
     if (k === 'fixed') return 'Template subject for this slot';
+    if (k === 'core') return 'Core law subjects';
     if (k === 'llb' || k === 'elective') return 'LLB Alternates from the template';
     if (k === 'inline') return 'Template options for this slot';
     if (k === 'option') return 'Template options for this slot';
@@ -7390,7 +7408,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   function clearCustomSlot(idx) {
     const plan = editPlan();
     const x = plan.slots[idx];
-    const orig = x.o && plan.tpl ? PATH[plan.tpl].find(function (r) { return r.id === x.o; }) : null;
+    const orig = slotRow(plan.tpl, x.o);
     x.code = '';
     x.title = '';
     x.done = false;
@@ -7419,7 +7437,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const plan = editPlan();
     if (plan.slots.length >= MAX_SLOTS) { toast('A plan can hold up to ' + MAX_SLOTS + ' slots.'); return null; }
     const x = emptyCSlot(y, sess);
-    const raw = o && plan.tpl ? PATH[plan.tpl].find(function (r) { return r.id === o; }) : null;
+    const raw = slotRow(plan.tpl, o);
     if (raw) { x.o = raw.id; x.cp = raw.cp; }
     plan.slots.push(x);
     return 'c' + (plan.slots.length - 1);
@@ -8440,7 +8458,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const codes = {};
     entries.forEach(function (e) { codes[e.code] = e; });
     // the most specific choice first: a named option, then a pool, then LLB Alternates and electives
-    return { s: s, codes: codes, rank: { fixed: 0, option: 0, inline: 0, pool: 1, llb: 2, elective: 3 }[k], at: orderIdx(s.year, s.session) };
+    return { s: s, codes: codes, rank: { fixed: 0, core: 0, option: 0, inline: 0, pool: 1, llb: 2, elective: 3 }[k], at: orderIdx(s.year, s.session) };
   }
   function matchFound(found, ctx) {
     const inPlan = {};
