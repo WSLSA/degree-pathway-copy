@@ -779,6 +779,7 @@ table.cat tr.in-plan td.c-plan { background: linear-gradient(var(--gold-tint), v
 .foot-col h2 { margin: 0 0 10px; color: #fff; font-weight: 700; font-size: 16px; }
 .foot-col p { margin: 0 0 12px; font-size: 13px; line-height: 1.6; }
 .foot-links { display: grid; gap: 4px; justify-items: start; }
+.foot-col p a { color: #fff; }
 .foot-links a { display: inline-flex; align-items: center; min-height: 28px; color: #fff; font-weight: 500; font-size: 14px; text-decoration-color: var(--gold); }
 .foot-links a:hover { color: var(--gold-soft); }
 .foot-base { padding-block: 16px 76px; color: #A39C92; font-size: 13px; }
@@ -929,6 +930,8 @@ html[data-theme="dark"] #toast, html[data-theme="dark"] #xray-note { box-shadow:
 .enq-more p, .enq-more .phase-grid { margin-top: 8px; }
 .enq-card .phase-grid { grid-template-columns: minmax(0, 1fr); }
 .enq-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.enq-steps { display: grid; gap: 4px; margin: 0; padding-left: 20px; }
+.enq-steps ::marker { color: var(--crimson); font-weight: 700; }
 .enq-context { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: 13px; }
 .enq-context dt { color: var(--muted); white-space: nowrap; }
 .enq-context dd { margin: 0; overflow-wrap: anywhere; }
@@ -1432,7 +1435,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
           <span class="crest-rev hero-crest" aria-hidden="true"></span>
           <div class="progress" id="progress-box"></div>
         </div>
-        <p class="hero-note">This is your own plan, customised by you with a resource created by WSLSA. It is not endorsed by the School of Law of Western Sydney University. If you get stuck, contact <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card" title="Open the Law Enquiry box, with this address and a drafted email">lawenquiry@westernsydney.edu.au</button> or your Academic Program Advisor. <b>Started before 2027?</b> The School of Law advises choosing the 2026 Handbook: <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card">read its advice</button>.</p>
+        <p class="hero-note">This is your own plan, customised by you with a resource created by WSLSA. It is not endorsed by the School of Law of Western Sydney University. If you get stuck, lodge a <a class="hero-link" href="https://wsu.service-now.com/external?id=del_esm_sc_cat_item&amp;sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&amp;sysparm_category=6ad3e49ddbcb58904f58e4340596192a" target="_blank" rel="noopener" title="Select Student, log in with your usual WSU login, then fill out the form with your enquiry in detail">WesternNow</a> ticket or contact your Academic Program Advisor. <b>Started before 2027?</b> The School of Law advises choosing the 2026 Handbook: <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card">read its advice</button>.</p>
       </div>
     </section>
 
@@ -1489,7 +1492,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
 
   <footer class="site-footer" id="site-foot"></footer>
 
-  <aside class="enq" id="enquiry-box" aria-label="Law Enquiry and 2027 School of Law help"></aside>
+  <aside class="enq" id="enquiry-box" aria-label="School of Law support and 2027 help"></aside>
 </div>
 
 <div id="modal-root"></div>
@@ -1549,7 +1552,10 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   // every pre-2027 law subject before its final offering, so that year shows the pre-2027 degree as it was.
   const PAST_STARTS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
   const PAST_START = 2025;
-  const LAW_ENQUIRY = 'lawenquiry@westernsydney.edu.au';
+  // where a student reaches the School of Law: a WesternNow ticket
+  const WESTERN_NOW = 'https://wsu.service-now.com/external?id=del_esm_sc_cat_item&sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&sysparm_category=6ad3e49ddbcb58904f58e4340596192a';
+  const WESTERN_NOW_HOW = 'Select Student, log in with your usual WSU login, then fill out the form with your enquiry in detail';
+  const westernNow = (label) => '<a href="' + esc(WESTERN_NOW) + '" target="_blank" rel="noopener" title="' + WESTERN_NOW_HOW + '">' + (label || 'WesternNow') + '</a>';
   // where a student reports a fault or a wrong subject: the site's issue forms on GitHub
   const REPORT_URL = 'https://github.com/WSLSA/degree-pathway-copy/issues/new/choose';
   const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd' : 'Ctrl';
@@ -3742,7 +3748,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
         '<p>These subjects are placed in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
         chips('tbc', function (s) { return chip(s, where(s) + (s.chosen ? ' · your choice' : ''), true); }));
     }
-    const checks = group('summer', 'Summer subjects', 'The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a>.', inPlace) +
+    const checks = group('summer', 'Summer subjects', 'The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, lodge a ' + westernNow() + ' ticket with the School of Law.', inPlace) +
       (state.campus ? group('campus', 'Not at ' + esc(META.campuses[state.campus]) + ' or online', '', function (s) { return chip(s, s.offer.codes.join(' ') + ', ' + where(s)); }) + group('onlineOnly', 'Online only for you', '', inPlace) : '') +
       group('y2026', '2026 session data shown', '', inPlace) + (ctx.custom ? '' : notRun) +
       group('unlisted', 'Check sessions in the Handbook', ctx.custom ? 'These come from the WSU subject list or were typed in by hand, so there is no session or campus data: confirm they run in the session shown.' : 'The WSU subject list has no session or campus data, so confirm these electives run in the session shown.', inPlace) +
@@ -4441,11 +4447,12 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   function disclaimerText() {
     const src = META.overviewNote.match(/^Source:[^]*?Degree Guides\./);
     return ['This is a student\'s own plan, customised by them with the WSLSA Degree Explorer, a resource created by the Western Sydney Law Students\' Association (WSLSA). The explorer and the plans made with it are not endorsed by the School of Law of Western Sydney University, and are not official University sequences. The pathway a plan starts from places each subject in a session it is offered in, after its prerequisites, and is there to be changed.', src ? src[0] : '',
-      'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck, contact the Law Enquiry Team at ' + LAW_ENQUIRY + ' or your Academic Program Advisor.',
+      'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck, lodge a WesternNow ticket with the School of Law (select Student, log in with your usual WSU login and fill out the form with your enquiry in detail) or contact your Academic Program Advisor.',
       'If you started your degree before 2027, plan your 2027 subjects with the 2026 Handbook, which reflects the curriculum for your course.'].filter(Boolean).join(' ');
   }
-  // ======================================================================== Law Enquiry box
-  // The School's 2027 advice, its contact and a drafted email, in a box that stays out of the way: a pill
+  function disclaimerHTML() { return esc(disclaimerText()).replace('WesternNow', westernNow()); }
+  // ======================================================================== Law support box
+  // The School's 2027 advice, how to lodge a WesternNow ticket and details to paste into it, in a box that stays out of the way: a pill
   // until the student opens it, and a pill again once they press anywhere else or Esc.
   const ENQ_TOPICS = [
     { id: 'transition', label: '2027 Transition Check', subject: '2027 curriculum transition check', ask: 'Please could you confirm how the 2027 curriculum change affects my degree, and which Handbook and subjects apply to me.' },
@@ -4456,8 +4463,8 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   // What each side of 80 Law CP means for a student. Put the School's own wording here once it is published:
   // until then this only says where the student stands and sends them to the School, and claims no rule.
   const TRANSITION_NOTE = {
-    under: 'To confirm how the 2027 change applies to you, send the School a 2027 Transition Check below.',
-    over: 'To confirm how the 2027 change applies to you, send the School a 2027 Transition Check below.',
+    under: 'To confirm how the 2027 change applies to you, lodge a WesternNow ticket with the 2027 Transition Check below.',
+    over: 'To confirm how the 2027 change applies to you, lodge a WesternNow ticket with the 2027 Transition Check below.',
   };
   function readStored(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -4469,9 +4476,9 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     return ctx.slots.reduce(function (n, s) { return n + (s.done && !s.pending && /^LAWS /.test(s.code || '') ? s.cp : 0); }, 0);
   }
   function renderEnquiryBox() {
-    $('#enquiry-box').innerHTML = '<button type="button" class="enq-pill" data-action="enq-toggle" aria-expanded="false" aria-controls="enq-card"><span>Law Enquiry<span class="wide-only"> and 2027 help</span></span><span class="enq-badge" id="enq-badge"></span><span class="enq-caret" id="enq-caret" aria-hidden="true">▴</span></button>' +
+    $('#enquiry-box').innerHTML = '<button type="button" class="enq-pill" data-action="enq-toggle" aria-expanded="false" aria-controls="enq-card"><span>Law support<span class="wide-only"> and 2027 help</span></span><span class="enq-badge" id="enq-badge"></span><span class="enq-caret" id="enq-caret" aria-hidden="true">▴</span></button>' +
       '<div class="enq-card" id="enq-card" tabindex="-1" hidden>' +
-      '<div class="enq-head"><div><h2>Law Enquiry and 2027 help</h2><p class="enq-kicker">School of Law update, 26 October 2026</p></div><button type="button" class="modal-x" data-action="enq-toggle" aria-label="Minimise Law Enquiry">×</button></div>' +
+      '<div class="enq-head"><div><h2>Law support and 2027 help</h2><p class="enq-kicker">School of Law update, 26 October 2026</p></div><button type="button" class="modal-x" data-action="enq-toggle" aria-label="Minimise Law support">×</button></div>' +
       '<p>This explorer follows the 2027 Handbook, which reflects the School of Law\'s new curriculum for students starting in 2027. If you are a current student, the School of Law advises choosing the <b>2026 Handbook</b> when you plan and enrol in your 2027 subjects, as it reflects the requirements of your course.</p>' +
       '<p class="enq-status" id="enq-status"></p>' +
       '<details class="enq-more"><summary>Phase 1, 2 and 3: subjects being phased out</summary>' +
@@ -4480,14 +4487,15 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
         return '<div><b>Phase ' + (i + 1) + ' · ' + p[0] + '</b>' + p[1].map(function (s) { return '<span><code>' + s[0] + '</code> ' + esc(s[1]) + '</span>'; }).join('') + '</div>';
       }).join('') + '</div>' +
       '<p>Remedies (LAWS 4014) runs in Autumn and Spring 2027, then once a year from 2028, so its session in a later year of your pathway may change.</p></details>' +
+      '<h3>Ask the School of Law</h3><ol class="enq-steps"><li>Open a ' + westernNow() + ' ticket and select <b>Student</b>.</li><li>Log in with your usual WSU login.</li><li>Fill out the form with your enquiry in detail. The details below can be copied into it.</li></ol>' +
       '<h3>What is your question about?</h3><div class="enq-chips" role="group" aria-label="Enquiry topic">' + ENQ_TOPICS.map(function (t) {
         return '<button type="button" class="chip" data-action="enq-topic" data-topic="' + t.id + '" aria-pressed="' + (t.id === ui.enqTopic) + '">' + esc(t.label) + '</button>';
       }).join('') + '</div>' +
-      '<h3>Added to your email</h3><dl class="enq-context" id="enq-context"></dl>' +
-      '<p class="enq-to">You customise your own plan here with a resource created by WSLSA, and it is not endorsed by the School of Law of Western Sydney University. If you get stuck, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a> or your Academic Program Advisor.</p>' +
-      '<div class="enq-actions"><a class="tbtn tbtn-primary" id="enq-email" data-action="enq-email" href="mailto:' + LAW_ENQUIRY + '">Email School of Law →</a>' +
-      '<button type="button" class="tbtn tbtn-outline" data-action="enq-copy">Copy Email Draft</button>' +
-      '<button type="button" class="tbtn tbtn-outline" data-action="print" title="Save your guide as a PDF, then attach it to your email">Save PDF to Attach</button></div></div>';
+      '<h3>Details for the form</h3><dl class="enq-context" id="enq-context"></dl>' +
+      '<p class="enq-to">You customise your own plan here with a resource created by WSLSA, and it is not endorsed by the School of Law of Western Sydney University. If you get stuck, lodge a ' + westernNow() + ' ticket with the School of Law or contact your Academic Program Advisor.</p>' +
+      '<div class="enq-actions"><a class="tbtn tbtn-primary" id="enq-ticket" href="' + esc(WESTERN_NOW) + '" target="_blank" rel="noopener">Open a WesternNow ticket →</a>' +
+      '<button type="button" class="tbtn tbtn-outline" data-action="enq-copy" title="Your question, your degree and a link to your plan, to paste into the form">Copy my details</button>' +
+      '<button type="button" class="tbtn tbtn-outline" data-action="print" title="Save your guide as a PDF, to keep or to add to your enquiry">Save plan as PDF</button></div></div>';
   }
   function syncEnquiry(ctx) {
     const law = lawCP(ctx);
@@ -4507,17 +4515,13 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
       ['Chosen alternates', chosen.length ? chosen.slice(0, 12).map(function (s) { return s.code + ' ' + s.title + ' (' + shownWhere(ctx, s) + ')'; }).join('; ') + (chosen.length > 12 ? '; and ' + (chosen.length - 12) + ' more' : '') : 'None yet'],
     ];
   }
-  function enquiryDraft() {
+  function enquiryDetails() {
     const ctx = lastCtx;
     const topic = ENQ_TOPICS.find(function (t) { return t.id === ui.enqTopic; }) || ENQ_TOPICS[0];
-    const lines = ['Dear School of Law,', '', topic.ask, '', 'My plan:'];
+    const lines = [topic.subject + ': ' + ctx.deg.code + ' ' + ctx.deg.title, '', topic.ask, '', 'My plan:'];
     enquiryFacts(ctx).forEach(function (f) { lines.push(f[0] + ': ' + f[1]); });
-    lines.push('Plan link: ' + planUrl(), '', 'Name: ', 'Student ID: ');
-    return { to: LAW_ENQUIRY, subject: topic.subject + ': ' + ctx.deg.code + ' ' + ctx.deg.title, body: lines.join('\n') };
-  }
-  function enquiryMailto() {
-    const d = enquiryDraft();
-    return 'mailto:' + d.to + '?subject=' + encodeURIComponent(d.subject) + '&body=' + encodeURIComponent(d.body.replace(/\n/g, '\r\n'));
+    lines.push('Plan link: ' + planUrl());
+    return lines.join('\n');
   }
   function setEnquiryOpen(open) {
     ui.enqOpen = open;
@@ -4557,7 +4561,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     { title: 'Your subjects', text: 'Tick a subject when you pass it. Press a subject for its tools: Change swaps it, Move to sends it to any session, Chain shows what it depends on and unlocks, Defer moves it to the next session it runs in, and Remove takes it out. Open slots let you pick an LLB Alternate, and you can drag one subject onto another to swap them.', targets: ['#grid .subj'], fallback: '#grid' },
     { title: 'Checks', page: 'checks', text: 'This page checks your plan for you: subjects whose 2027 sessions are not published yet (TBC), subjects that do not run at your campus, and prerequisite notes.', targets: ['#advisory .sheet-head'], top: true },
     { title: 'Subjects and Degree', page: 'subjects', text: 'Every subject your degree lists is here, and + Assign puts one straight into an open slot in your plan. The Degree page holds the credit breakdown, admission, accreditation and exit awards.', targets: ['#details .sheet-head'], top: true },
-    { title: 'Law Enquiry and your PDF', page: 'plan', text: 'The Law Enquiry box in the corner holds the School of Law\'s 2027 advice and drafts an email to the School with your plan attached as a link. Print / save PDF, at the top of the page or in the Menu, saves a sharp A4 guide of your plan, and PDF options under More sets it up.', targets: ['#enquiry-box'], also: '[data-action="print"]', top: true, corner: true },
+    { title: 'Law support and your PDF', page: 'plan', text: 'The Law support box in the corner holds the School of Law\'s 2027 advice, shows how to lodge a WesternNow ticket and copies your plan\'s details for the form. Print / save PDF, at the top of the page or in the Menu, saves a sharp A4 guide of your plan, and PDF options under More sets it up.', targets: ['#enquiry-box'], also: '[data-action="print"]', top: true, corner: true },
   ];
   function showsOnPage(el) { return !!el && el.getClientRects().length > 0; }
   function tourElements(step) {
@@ -4767,8 +4771,8 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     $('#site-foot').innerHTML = '<span class="foot-watermark crest-rev" aria-hidden="true"></span><div class="foot-inner">' +
       '<div class="foot-brand"><span class="crest-rev foot-crest" role="img" aria-label="WSLSA crest"></span><div><p class="foot-sub">Western Sydney</p><p class="foot-name">Law Students\' Association</p><p class="foot-tag">Est. 1996 · By students, for students</p></div></div>' +
       '<div class="foot-col"><h2>Your plan</h2><p>Choices and progress are saved in this browser only and are never uploaded. To continue on another phone or computer, use Copy share link and open that link there.</p>' +
-      '<div class="foot-links"><a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">Official 2027 Handbook →</a><a href="mailto:' + LAW_ENQUIRY + '">Email the Law Enquiry Team →</a><a href="https://wslsa.com.au/" target="_blank" rel="noopener">wslsa.com.au →</a><a href="' + REPORT_URL + '" target="_blank" rel="noopener" title="Something not working, or a subject or session wrong? Tell WSLSA on GitHub">Report a problem →</a></div></div>' +
-      '<div class="foot-col"><h2>Disclaimer</h2><p>' + esc(disclaimerText()) + '</p></div>' +
+      '<div class="foot-links"><a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">Official 2027 Handbook →</a>' + westernNow('Lodge a WesternNow ticket →') + '<a href="https://wslsa.com.au/" target="_blank" rel="noopener">wslsa.com.au →</a><a href="' + REPORT_URL + '" target="_blank" rel="noopener" title="Something not working, or a subject or session wrong? Tell WSLSA on GitHub">Report a problem →</a></div></div>' +
+      '<div class="foot-col"><h2>Disclaimer</h2><p>' + disclaimerHTML() + '</p></div>' +
       '</div><div class="foot-base">' + FOOT_LINE + '</div>';
   }
 
@@ -6494,7 +6498,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     ui.transfer = { sources: sources, from: sources.length ? sources[0].id : '', deg: target, key: DEG[target].options[0], credit: true };
     ui.modal = 'transfer';
     showModal('<div class="modal-backdrop" data-action="backdrop"><div class="modal modal-setup" role="dialog" aria-modal="true" aria-labelledby="tr-h">' +
-      '<div class="modal-head"><div><h2 id="tr-h">Simulate Degree Transfer</h2><p>See how your completed subjects would count in another degree. This is a simulation: WSU decides credit, so confirm it with the Law Enquiry Team or your Academic Program Advisor.</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
+      '<div class="modal-head"><div><h2 id="tr-h">Simulate Degree Transfer</h2><p>See how your completed subjects would count in another degree. This is a simulation: WSU decides credit, so confirm it with the School of Law through a ' + westernNow() + ' ticket, or with your Academic Program Advisor.</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
       '<div class="modal-body import-body" id="tr-body"></div>' +
       '<div class="modal-foot"><span class="small muted">Your current plan stays saved, and Undo reverses this.</span><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-ghost" data-action="modal-close">Cancel</button><button type="button" class="btn btn-primary" data-action="transfer-apply" id="tr-apply">Switch to this degree →</button></div></div></div></div>');
     renderTransfer();
@@ -6643,7 +6647,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
       row('Credit points still to complete', a.left + ' CP', b.left + ' CP') +
       '</tbody></table>' +
       (warn.length ? '<ul class="hc-warn">' + warn.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' : '') +
-      '<p class="small muted" style="margin:12px 0 0">The School of Law advises students who started before 2027 to stay on the Handbook of the year they started unless it tells them otherwise. This is a planning aid, not a decision: confirm any change with the School of Law at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a> before you enrol.</p></div>' +
+      '<p class="small muted" style="margin:12px 0 0">The School of Law advises students who started before 2027 to stay on the Handbook of the year they started unless it tells them otherwise. This is a planning aid, not a decision: confirm any change with the School of Law through a ' + westernNow() + ' ticket before you enrol.</p></div>' +
       '<div class="modal-foot"><span class="small muted">Switching here is the same as the Handbook choice in the bar, and Undo takes it back.</span><div style="display:flex;gap:8px;flex-wrap:wrap">' +
       '<button type="button" class="btn ' + (now === 'pre2027' ? 'btn-ghost' : 'btn-primary') + '" data-action="hc-switch" data-v="pre2027"' + (now === 'pre2027' ? ' disabled' : '') + '>Show Pre-2027</button>' +
       '<button type="button" class="btn ' + (now === '2027' ? 'btn-ghost' : 'btn-primary') + '" data-action="hc-switch" data-v="2027"' + (now === '2027' ? ' disabled' : '') + '>Show 2027</button>' +
@@ -8842,7 +8846,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
     const subject = ctx.custom
       ? 'a custom plan' + (ctx.tdeg ? ' based on ' + esc(ctx.tdeg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) : ' built by the student') + '. Units marked ◆ are the student\'s own choices or changes.'
       : esc(ctx.deg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) + '. Units marked ◆ are the student\'s own selections.';
-    return '<div class="pd-disclaimer"><b>Disclaimer.</b> ' + esc(disclaimerText()) + ' Generated ' + esc(today()) + ' from ' + esc(META.sourceWorkbook) + ' for ' + subject + '<div class="pd-footline">' + FOOT_LINE + '</div></div>';
+    return '<div class="pd-disclaimer"><b>Disclaimer.</b> ' + disclaimerHTML() + ' Generated ' + esc(today()) + ' from ' + esc(META.sourceWorkbook) + ' for ' + subject + '<div class="pd-footline">' + FOOT_LINE + '</div></div>';
   }
   function shortSource(src) {
     if (/^2027/.test(src || '')) return '2027';
@@ -9156,13 +9160,7 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
         ui.enqTopic = el.dataset.topic;
         document.querySelectorAll('[data-action="enq-topic"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === el)); });
         break;
-      // built as the link is followed, as each share link is a fresh code
-      case 'enq-email': el.href = enquiryMailto(); break;
-      case 'enq-copy': {
-        const d = enquiryDraft();
-        copyText('To: ' + d.to + '\nSubject: ' + d.subject + '\n\n' + d.body, 'Email draft copied, with who to send it to.');
-        break;
-      }
+      case 'enq-copy': copyText(enquiryDetails(), 'Details copied, ready to paste into the WesternNow form.'); break;
       case 'backup-save': downloadBackup(); break;
       case 'undo': stepHistory(true); break;
       case 'redo': stepHistory(false); break;

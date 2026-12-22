@@ -189,7 +189,7 @@ async function renderPdf(page, key, mode, orient, file) {
     };
   }
   // helpers shared by the parts below
-  const LAW_ENQUIRY = 'lawenquiry@westernsydney.edu.au';
+  const WESTERN_NOW = 'https://wsu.service-now.com/external?id=del_esm_sc_cat_item&sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&sysparm_category=6ad3e49ddbcb58904f58e4340596192a';
   const pageTop = (p, s) => p.evaluate(x => Math.round(document.querySelector(x).getBoundingClientRect().top + window.scrollY), s);
   const headingSkips = (p, root) => p.evaluate(r => {
     const out = [];
@@ -537,19 +537,23 @@ async function renderPdf(page, key, mode, orient, file) {
   const docB = await page.evaluate(() => WSLSA.buildPrintDoc({ mode: 'B', orient: 'portrait' }));
   check(docB.includes('LLB Alternate Subjects') && docB.includes('pd-page-break'), 'Mode B should append the LLB Alternate table after a page break');
 
-  // ---------------------------------------------------------------- School of Law notice and Law Enquiry contact
-  check(await page.$eval('#enquiry-box a[href="mailto:' + LAW_ENQUIRY + '"]', a => a.textContent.trim()) === LAW_ENQUIRY, 'the Law Enquiry box should link the Law Enquiry Team email');
+  // ---------------------------------------------------------------- School of Law notice and the WesternNow ticket
+  const ticket = await page.$$eval('#app a, #enquiry-box a', (as, to) => as.filter(a => a.href === to).map(a => a.textContent.trim() + (a.target === '_blank' ? '' : ' (same tab)')), WESTERN_NOW);
+  check(ticket.filter(t => t === 'WesternNow').length >= 4 && ticket.every(t => /WesternNow/.test(t) && !/same tab/.test(t)), `WesternNow should be the word that links to the ticket form, got ${JSON.stringify(ticket)}`);
+  check((await page.$$eval('#enquiry-box .enq-steps li', li => li.map(x => x.textContent))).join(' ') === 'Open a WesternNow ticket and select Student. Log in with your usual WSU login. Fill out the form with your enquiry in detail. The details below can be copied into it.', 'the box should give the steps for a ticket');
+  check(await page.evaluate(() => !document.querySelector('a[href^="mailto:"]') && !/law ?enquiry/i.test(document.documentElement.innerHTML)), 'nothing on the page should send a student to the old email');
   check(/2026 Handbook/.test(await page.textContent('.hero-note')), 'the first screen should point current students to the 2026 Handbook');
-  check(docB.includes(LAW_ENQUIRY), 'the PDF disclaimer should carry the Law Enquiry email');
+  check(docB.includes('>WesternNow</a> ticket') && docB.includes(WESTERN_NOW.replace(/&/g, '&amp;')) && !/law ?enquiry|mailto:/i.test(docB), 'the PDF disclaimer should link WesternNow');
   const notEndorsed = /not endorsed by the School of Law of Western Sydney University/i;
-  const stuck = /If you get stuck, contact .*lawenquiry@westernsydney\.edu\.au.* or your Academic Program Advisor/;
+  const stuck = /If you get stuck, lodge a (<a [^>]*>)?WesternNow(<\/a>)? ticket.* or contact your Academic Program Advisor/;
   check(notEndorsed.test(docB) && stuck.test(docB), 'every PDF should say it is not endorsed, and where to go when stuck');
   check(notEndorsed.test(await page.textContent('.hero-note')) && stuck.test(await page.textContent('.hero-note')) && await page.isVisible('.hero-note'), 'the first screen should say it is not endorsed, and where to go when stuck');
   check(notEndorsed.test(await page.textContent('#site-foot')) && stuck.test(await page.textContent('#site-foot')), 'the footer should say it is not endorsed, and where to go when stuck');
-  check(notEndorsed.test(await page.textContent('#enquiry-box')) && stuck.test(await page.textContent('#enquiry-box')), 'the Law Enquiry box should say it is not endorsed, and where to go when stuck');
+  check(notEndorsed.test(await page.textContent('#enquiry-box')) && stuck.test(await page.textContent('#enquiry-box')), 'the Law support box should say it is not endorsed, and where to go when stuck');
   const phased = await page.textContent('#enquiry-box .phase-grid');
   check(['LAWS 2004', 'LAWS 1009', 'LAWS 2015', 'LAWS 2001', 'LAWS 4004', 'LAWS 4013'].every(c => phased.includes(c)), 'the notice should list all six subjects being phased out');
-  check(!!(await page.$('#site-foot a[href="mailto:' + LAW_ENQUIRY + '"]')), 'the footer should link the Law Enquiry Team');
+  check(await page.$$eval('#site-foot a', (as, to) => as.filter(a => a.href === to).length, WESTERN_NOW) === 2, 'the footer should link the WesternNow form');
+  check(await page.$eval('#site-foot p a', a => getComputedStyle(a).color) === 'rgb(255, 255, 255)', 'the link in the footer should be readable on its dark ground');
 
   // ---------------------------------------------------------------- PDFs (optional)
   if (args.has('--pdf') || args.has('--samples')) {
@@ -643,7 +647,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await sp.waitForTimeout(200);
   sc = await sp.evaluate(() => { const c = WSLSA.context(); const s = c.slots.find(x => x.session === 'Summer'); return { total: c.totalCP, placed: c.placedCP, code: s.code, offer: s.offer, risks: c.risks.summer.length }; });
   check(sc.code === fromCode && sc.total === 400 && sc.offer === null && sc.risks === 1, `bringing ${fromCode} forward should move it into Summer at 400 CP, got ${JSON.stringify(sc)}`);
-  check(/1 in Summer to check/.test(await sp.textContent('#advisory .adv-counts')) && /lawenquiry@westernsydney\.edu\.au/.test(await sp.textContent('#advisory')), 'the advisory should flag the Summer subject and give the Law Enquiry contact');
+  check(/1 in Summer to check/.test(await sp.textContent('#advisory .adv-counts')) && /WesternNow ticket/.test(await sp.textContent('#advisory')), 'the advisory should flag the Summer subject and say how to ask about it');
   check(/Check Handbook/.test(await sp.textContent('#grid .session-summer')), 'Summer subjects should point to the Handbook instead of campus pills');
   // plan links keep Summer, and Summer survives the part-time view and the PDF
   const summerUrl = await sp.evaluate(() => WSLSA.planUrl());
@@ -1609,7 +1613,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await lay.evaluate(() => window.scrollTo(0, 0));
   // the School of Law advice stays in view, and its detail opens from it
   check(/2026 Handbook/.test(await lay.textContent('.hero-note')) && await lay.isVisible('.hero-note') && await lay.isHidden('#enquiry-box .phase-grid'), 'the first screen should show the advice with the detail closed');
-  await lay.clickRaw('.hero-note .hero-link');
+  await lay.clickRaw('.hero-note [data-action="enq-open"]');
   await lay.click('.enq-more > summary');
   check(await lay.isVisible('#enquiry-box .phase-grid') && await lay.isVisible('#enquiry-box .enq-to a'), 'the link should open the box, with the phase-out subjects and contact');
   await lay.click('.enq-pill');
@@ -1795,7 +1799,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ph.keyboard.press('Escape');
   check(await ph.evaluate(() => document.activeElement.dataset.action === 'top-menu'), 'closing a window opened from the menu should return to the menu button');
   await ph.click('.enq-pill');
-  check(await ph.evaluate(() => document.documentElement.scrollWidth <= 390), 'the open Law Enquiry box should not cause sideways scrolling');
+  check(await ph.evaluate(() => document.documentElement.scrollWidth <= 390), 'the open Law support box should not cause sideways scrolling');
   await ph.click('.enq-pill');
   check(await ph.isHidden('#dmap .dm-s[data-y="1"][data-s="Autumn"]') && await ph.isVisible('#dmap .dm-y[data-y="5"]') && await ph.evaluate(() => { const b = document.getElementById('dmap'); return b.scrollWidth <= b.clientWidth; }), 'the phone map should show each year as one tile, all in view');
   await ph.click('#dmap .dm-y[data-y="3"]');
@@ -2407,39 +2411,34 @@ async function renderPdf(page, key, mode, orient, file) {
   }
 
   if (part('help')) {
-  // ---------------------------------------------------------------- Law Enquiry box
+  // ---------------------------------------------------------------- Law support box
   const en = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   await en.goto(APP);
   await en.evaluate(() => { WSLSA.select('2848|BASE'); });
   const box = () => en.$eval('#enquiry-box', e => { const r = e.getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), position: getComputedStyle(e).position, z: getComputedStyle(e).zIndex }; });
   const b0 = await box();
   check(b0.position === 'fixed' && b0.right === 18 && b0.bottom === 18 && b0.z === '48', `the box should sit bottom right, got ${JSON.stringify(b0)}`);
-  check(/Law Enquiry and 2027 help/.test(await en.textContent('.enq-pill')) && await en.textContent('#enq-badge') === '< 80 Law CP' && await en.isHidden('#enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'false', 'the pill should show its label and status');
-  await en.clickRaw('.hero-note .hero-link');
+  check(/Law support and 2027 help/.test(await en.textContent('.enq-pill')) && await en.textContent('#enq-badge') === '< 80 Law CP' && await en.isHidden('#enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'false', 'the pill should show its label and status');
+  await en.clickRaw('.hero-note [data-action="enq-open"]');
   check(await en.isVisible('#enq-card') && await en.evaluate(() => document.activeElement.id === 'enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'true', 'the link in the banner should open the box and move to it');
-  await en.clickRaw('.hero-note .hero-link');
+  await en.clickRaw('.hero-note [data-action="enq-open"]');
   check(await en.isVisible('#enq-card'), 'pressing the link again should leave the box open');
   const enqRect = await en.$eval('#enq-card', c => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth; });
   check(enqRect, 'the open box should fit on screen');
   check(/2026 Handbook/.test(await en.textContent('#enq-card')) && /under 80 CP/.test(await en.textContent('#enq-status')), 'the box should give the School\'s advice and where the student stands');
   check((await en.$$('[data-action="enq-topic"]')).length === 4 && await en.$eval('[data-action="enq-topic"][aria-pressed="true"]', c => c.textContent) === '2027 Transition Check', 'there should be four topics, starting with the transition check');
-  check(await en.getAttribute('#enq-email', 'href') === 'mailto:' + LAW_ENQUIRY && await en.getAttribute('#enquiry-box [data-action="print"]', 'data-action') === 'print', 'it should email the Law Enquiry Team and offer the PDF');
-  // the draft follows the topic and the plan
-  await en.evaluate(() => { window.addEventListener('click', e => { if (e.target.closest('#enq-email')) e.preventDefault(); }); });
-  const draftHref = async () => { await en.click('#enq-email'); const h = await en.getAttribute('#enq-email', 'href'); const u = new URL(h); return { to: u.pathname, subject: u.searchParams.get('subject'), body: u.searchParams.get('body') }; };
-  const d1 = await draftHref();
-  check(d1.to === LAW_ENQUIRY && /^2027 curriculum transition check: 2848 Bachelor of Laws$/.test(d1.subject) && /Degree: 2848 Bachelor of Laws/.test(d1.body) && /Completed: 0 of 320 CP/.test(d1.body) && /Chosen alternates: None yet/.test(d1.body) && /Plan link: \S+#\S+/.test(d1.body), `the email should carry the plan, got ${JSON.stringify(d1).slice(0, 300)}`);
-  check(!/[—!]|n't\b/.test(d1.body), 'the draft should be in plain, full words');
+  check(await en.getAttribute('#enq-ticket', 'href') === WESTERN_NOW && await en.getAttribute('#enquiry-box [data-action="print"]', 'data-action') === 'print', 'it should open the WesternNow form and offer the PDF');
+  // the details to copy follow the topic and the plan
+  await en.evaluate(() => { window.__copied = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied = t; return Promise.resolve(); } }, configurable: true }); });
+  const details = async () => { await en.click('[data-action="enq-copy"]'); await en.waitForTimeout(60); return en.evaluate(() => window.__copied); };
+  const d1 = await details();
+  check(/^2027 curriculum transition check: 2848 Bachelor of Laws\n/.test(d1) && /Degree: 2848 Bachelor of Laws/.test(d1) && /Completed: 0 of 320 CP/.test(d1) && /Chosen alternates: None yet/.test(d1) && /Plan link: \S+#\S+/.test(d1), `the details should carry the plan, got ${JSON.stringify(d1).slice(0, 300)}`);
+  check(!/[—!@]|n't\b|Dear|^To:/m.test(d1), 'the details should be plain, full words for a form, with no email around them');
+  check(/Details copied, ready to paste into the WesternNow form/.test(await en.textContent('#toast')), 'it should confirm the copy');
   await en.click('[data-action="enq-topic"][data-topic="waiver"]');
   check(await en.getAttribute('[data-action="enq-topic"][data-topic="waiver"]', 'aria-pressed') === 'true' && await en.getAttribute('[data-action="enq-topic"][data-topic="transition"]', 'aria-pressed') === 'false', 'pressing a topic should select it');
-  const d2 = await draftHref();
-  check(/^Prerequisite waiver query/.test(d2.subject) && /prerequisite waiver/.test(d2.body), 'the topic should change the subject and body');
-  await en.evaluate(() => { window.__copied = ''; const c = navigator.clipboard || {}; try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied = t; return Promise.resolve(); } }, configurable: true }); } catch (e) { /* older browsers */ } });
-  await en.click('[data-action="enq-copy"]');
-  await en.waitForTimeout(60);
-  const copied = await en.evaluate(() => window.__copied);
-  check(copied === '' || (copied.indexOf('To: ' + LAW_ENQUIRY) === 0 && /Subject: Prerequisite waiver query/.test(copied) && /Plan link:/.test(copied)), `Copy Email Draft should copy who to, the subject and the body, got ${copied.slice(0, 120)}`);
-  check(/Email draft copied/.test(await en.textContent('#toast')), 'it should confirm the copy');
+  const d2 = await details();
+  check(/^Prerequisite waiver query/.test(d2) && /about a prerequisite waiver/.test(d2), 'the topic should change the question');
   // the status follows the ticks, and only Law subjects count
   await en.evaluate(() => { WSLSA.select('2785|BASE'); });
   const lawCount = () => en.evaluate(() => { const c = WSLSA.context(); return c.slots.filter(s => s.done && !s.pending && /^LAWS /.test(s.code)).reduce((n, s) => n + s.cp, 0); });
@@ -2447,7 +2446,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await lawCount() === 0 && await en.textContent('#enq-badge') === '< 80 Law CP', 'non-law subjects should not count');
   await en.evaluate(() => { WSLSA.context().slots.filter(s => !s.pending && /^LAWS /.test(s.code)).slice(0, 8).forEach(s => document.querySelector('#slot-' + s.id + ' .tick input').click()); });
   check(await lawCount() >= 80 && await en.textContent('#enq-badge') === '≥ 80 Law CP' && /80 CP or more/.test(await en.textContent('#enq-status')), `the badge should flip at 80 Law CP, with ${await lawCount()} ticked`);
-  check(/Completed: \d+ of 400 CP, including \d+ CP of Law subjects/.test((await draftHref()).body), 'the email should use the live numbers');
+  check(/Completed: \d+ of 400 CP, including \d+ CP of Law subjects/.test(await details()), 'the details should use the live numbers');
   // a choice appears as a chosen alternate
   const altSlot = await en.evaluate(() => WSLSA.context().slots.find(s => s.kind === 'llb' && s.pending).id);
   await en.keyboard.press('Escape');
@@ -2455,7 +2454,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await en.click('#pick-results .pick:not([disabled])');
   await en.click('.enq-pill');
   const altCode = await en.evaluate(i => WSLSA.context().byId[i].code, altSlot);
-  check(new RegExp('Chosen alternates: ' + altCode).test((await draftHref()).body), 'the email should name the chosen alternates');
+  check(new RegExp('Chosen alternates: ' + altCode).test(await details()), 'the details should name the chosen alternates');
   // it always starts as a pill, and goes back to one when the student goes elsewhere
   await en.reload();
   check(await en.isHidden('#enq-card'), 'it should start minimised, even when it was left open');

@@ -38,7 +38,7 @@ Changed your mind? **Undo** and **Redo** step through your last 30 changes to yo
 
 Prefer it dark? Press **Dark mode** at the top of the page. New to the explorer? Press **Tour** for a short guided walk through it.
 
-Need the School of Law? The **Law Enquiry** pill at the bottom right opens a box that holds the School's 2027 advice and the subjects being phased out. Choose a topic and it drafts your email with your degree, your completed credit points, your chosen alternates and a link to your plan, ready to send, copy or attach a PDF to.
+Need the School of Law? Lodge a [WesternNow](https://wsu.service-now.com/external?id=del_esm_sc_cat_item&sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&sysparm_category=6ad3e49ddbcb58904f58e4340596192a) ticket: open the link and select **Student**, log in with your usual WSU login, and fill out the form with your enquiry in detail. The **Law support** pill at the bottom right opens a box that holds the same steps, the School's 2027 advice and the subjects being phased out. Choose a topic there and **Copy my details** copies your question, your degree, your completed credit points, your chosen alternates and a link to your plan, ready to paste into the form.
 
 Changing devices or clearing your browser? **Download backup (.json)** under **More**, or the same button in **Import my progress** or **Tick off from my results**, saves your whole plan to a file, and adding that file to **Import my progress** brings it all back.
 
@@ -50,7 +50,7 @@ Your plan saves automatically in your browser, and nothing you enter is sent to 
 
 This explorer follows the 2027 Handbook, which reflects the School of Law's new curriculum for students starting in 2027. If you started your degree before 2027, the School of Law advises planning and enrolling in your 2027 subjects with the 2026 Handbook.
 
-Every plan made here is the student's own, customised by them with a resource created by WSLSA, which is this website. Neither the explorer nor the plans made with it are endorsed by the School of Law of Western Sydney University. If you get stuck, contact the Law Enquiry Team or your Academic Program Advisor. The pathway each plan starts from is there to be changed and is not an official Western Sydney University sequence. Always confirm your enrolment, prerequisites and any flagged issues with your Academic Program Advisor, and check the 2027 Handbook for subjects still marked TBC. For further guidance on your enrolment, contact the Law Enquiry Team at [lawenquiry@westernsydney.edu.au](mailto:lawenquiry@westernsydney.edu.au).
+Every plan made here is the student's own, customised by them with a resource created by WSLSA, which is this website. Neither the explorer nor the plans made with it are endorsed by the School of Law of Western Sydney University. If you get stuck, lodge a [WesternNow](https://wsu.service-now.com/external?id=del_esm_sc_cat_item&sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&sysparm_category=6ad3e49ddbcb58904f58e4340596192a) ticket with the School of Law or contact your Academic Program Advisor. The pathway each plan starts from is there to be changed and is not an official Western Sydney University sequence. Always confirm your enrolment, prerequisites and any flagged issues with your Academic Program Advisor, and check the 2027 Handbook for subjects still marked TBC.
 
 Spotted an error? Let WSLSA know through [wslsa.com.au](https://wslsa.com.au/).
 

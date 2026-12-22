@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: A question about your own degree or enrolment
-    url: mailto:lawenquiry@westernsydney.edu.au
-    about: The School of Law's Law Enquiry Team answers questions about your degree, credit and enrolment.
+    url: https://wsu.service-now.com/external?id=del_esm_sc_cat_item&sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&sysparm_category=6ad3e49ddbcb58904f58e4340596192a
+    about: Lodge a WesternNow ticket with the School of Law. Select Student, log in with your usual WSU login and fill out the form with your enquiry in detail.
   - name: Open the Degree Explorer
     url: https://wslsa.github.io/degree-pathway-copy/
     about: The WSLSA Degree Explorer itself.
