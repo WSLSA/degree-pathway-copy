@@ -1677,8 +1677,57 @@ async function renderPdf(page, key, mode, orient, file) {
   await lay.click('[data-action="load"][data-load="PT"]');
   check(await lay.$eval('#dmap', b => b.scrollWidth <= b.clientWidth) && !!(await lay.$('#dmap .dm-many')) && (await lay.$$('#dmap .dm-year')).length === 10, 'ten years should fit on the map at laptop width');
   await lay.click('[data-action="load"][data-load="FT"]');
+  // the whole shelf is one drop-down: it folds to its bar in place, and the choice is remembered
+  const shelf = () => lay.evaluate(() => {
+    const s = document.getElementById('shelf');
+    const b = document.getElementById('shelf-body').getBoundingClientRect();
+    return { open: document.getElementById('shelf-btn').getAttribute('aria-expanded'), label: document.getElementById('shelf-do').textContent, over: s.classList.contains('is-drop'), books: Math.round(b.height), tall: Math.round(s.getBoundingClientRect().height), top: Math.round(s.getBoundingClientRect().top - document.querySelector('.topbar').getBoundingClientRect().bottom), y: Math.round(scrollY) };
+  });
+  const settled = () => lay.waitForTimeout(420);
+  const shelfOpen = await shelf();
+  check(shelfOpen.open === 'true' && shelfOpen.label === 'Hide' && shelfOpen.books > 150, `the shelf should start open, got ${JSON.stringify(shelfOpen)}`);
+  await lay.click('#shelf-btn');
+  await settled();
+  const shelfShut = await shelf();
+  check(shelfShut.open === 'false' && shelfShut.label === 'Show' && shelfShut.books === 0 && shelfShut.tall < 46 && await lay.isHidden('#tracker') && await lay.isHidden('#dmap .dm-y[data-y="1"]'), `the whole shelf should fold to its bar, got ${JSON.stringify(shelfShut)}`);
+  check(/^40 of 400 CP done · next Spring 2027$/.test((await lay.textContent('#shelf-sum')).trim()), `the bar should say how far the plan has got, got ${await lay.textContent('#shelf-sum')}`);
+  await lay.reload();
+  await lay.waitForSelector('#year-1');
+  check((await shelf()).open === 'false', 'a folded shelf should stay folded the next time the plan opens');
+  // further down only the bar is left, and the shelf drops down from it over the plan
+  await lay.evaluate(() => document.getElementById('year-3').scrollIntoView());
+  await settled();
+  const shelfBar = await shelf();
+  await lay.evaluate(() => document.getElementById('shelf-btn').click());
+  await settled();
+  const shelfOver = await shelf();
+  check(Math.abs(shelfBar.top) <= 1 && shelfOver.over && shelfOver.open === 'true' && shelfOver.books > 150 && shelfOver.y === shelfBar.y && shelfOver.tall === shelfBar.tall && await lay.isVisible('#dmap .dm-y[data-y="4"]'), `the shelf should drop down over the plan without moving it, got ${JSON.stringify([shelfBar, shelfOver])}`);
+  await lay.evaluate(() => document.querySelector('#dmap .dm-y[data-y="4"]').click());
+  await settled();
+  const went = await lay.evaluate(() => ({ year: Math.round(document.getElementById('year-4').getBoundingClientRect().top), shelf: Math.round(document.getElementById('shelf').getBoundingClientRect().bottom), focus: document.activeElement.id }));
+  check((await shelf()).open === 'false' && went.year >= went.shelf && went.year < went.shelf + 40 && went.focus === 'year-4', `choosing a year should put the shelf away and go there, got ${JSON.stringify(went)}`);
+  await lay.evaluate(() => document.getElementById('shelf-btn').click());
+  await settled();
+  await lay.keyboard.press('Escape');
+  await settled();
+  check((await shelf()).open === 'false' && !(await shelf()).over && await lay.evaluate(() => document.activeElement.id) === 'shelf-btn', 'Escape should put the shelf away and go back to its bar');
+  await lay.evaluate(() => document.getElementById('shelf-btn').click());
+  await settled();
+  await lay.click('#year-4 .year-cp');
+  await settled();
+  check((await shelf()).open === 'false', 'pressing the plan should put the shelf away');
+  await lay.evaluate(() => { const y = document.getElementById('year-4'); if (y.classList.contains('is-folded')) y.querySelector('.year-toggle').click(); window.scrollTo(0, 0); });
+  await lay.click('#shelf-btn');
+  await settled();
+  check((await shelf()).open === 'true' && !(await shelf()).over && (await shelf()).books > 150, 'at the top of the plan the shelf should open in its place');
+  await lay.reload();
+  await lay.waitForSelector('#year-1');
+  check((await shelf()).open === 'true', 'an open shelf should stay open');
   // folding years
   await lay.click('#year-2 [data-action="year-toggle"]');
+  await lay.click('#year-2 .year-pop [data-action="pop-toggle"]');
+  check(await lay.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById('yo-2').getBoundingClientRect().right <= innerWidth), 'the options of a folded year should open on the page');
+  await lay.keyboard.press('Escape');
   check(await lay.isHidden('#year-2-body') && await lay.getAttribute('#year-2 [data-action="year-toggle"]', 'aria-expanded') === 'false' && await lay.getAttribute('#year-2 [data-action="year-toggle"]', 'aria-label') === 'Show Year 2 subjects', 'a year should fold, and say so');
   await lay.evaluate(() => WSLSA.select('2785|BASE'));
   check(await lay.isHidden('#year-2-body'), 'a folded year should stay folded across a re-render');

@@ -80,15 +80,18 @@
           <span class="crest-rev hero-crest" aria-hidden="true"></span>
           <div class="progress" id="progress-box"></div>
         </div>
-        <p class="hero-note">Not endorsed by the School of Law of Western Sydney University. If you get stuck, contact <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card" title="Open the Law Enquiry box, with this address and a drafted email">lawenquiry@westernsydney.edu.au</button> or your Academic Program Advisor. <b>Started before 2027?</b> The School of Law advises choosing the 2026 Handbook: <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card">read its advice</button>.</p>
+        <p class="hero-note">This is your own plan, customised by you with a resource created by WSLSA. It is not endorsed by the School of Law of Western Sydney University. If you get stuck, contact <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card" title="Open the Law Enquiry box, with this address and a drafted email">lawenquiry@westernsydney.edu.au</button> or your Academic Program Advisor. <b>Started before 2027?</b> The School of Law advises choosing the 2026 Handbook: <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card">read its advice</button>.</p>
       </div>
     </section>
 
     <section class="shelf" id="shelf" data-on="plan" aria-label="Your degree at a glance">
-      <div class="wrap">
-        <section id="tracker" aria-label="Degree requirements at a glance"></section>
-        <nav class="dmap" id="dmap" aria-label="Jump to a year or session in your plan"></nav>
-      </div>
+      <div class="wrap"><button type="button" class="shelf-btn" id="shelf-btn" data-action="shelf-toggle" aria-expanded="true" aria-controls="shelf-body"><span class="shelf-t">Your degree at a glance</span> <span class="shelf-sum" id="shelf-sum"></span> <span class="shelf-do" id="shelf-do">Hide</span></button></div>
+      <div class="shelf-body" id="shelf-body"><div class="shelf-in">
+        <div class="wrap">
+          <section id="tracker" aria-label="Degree requirements at a glance"></section>
+          <nav class="dmap" id="dmap" aria-label="Jump to a year or session in your plan"></nav>
+        </div>
+      </div></div>
     </section>
 
     <div class="wrap stack" data-on="plan">
@@ -101,7 +104,7 @@
       <div class="section-head">
         <div>
           <h2 id="plan-heading" tabindex="-1">Your degree, session by session</h2>
-          <p class="section-sub" id="section-kicker">Recommended pathway, 2027</p>
+          <p class="section-sub" id="section-kicker">Starting pathway, yours to customise, 2027</p>
         </div>
         <div class="section-tools" id="section-tools"></div>
       </div>
@@ -119,7 +122,7 @@
           <section class="micro-legend" id="legend" aria-label="Legend"></section>
         </section>
         <div class="plan-empty" id="grid-empty" hidden></div>
-        <section class="grid" id="grid" aria-label="Recommended pathway"></section>
+        <section class="grid" id="grid" aria-label="Your plan"></section>
       </div>
     </div>
 

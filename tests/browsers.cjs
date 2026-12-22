@@ -82,6 +82,23 @@ async function walk(browser, engine, device) {
     const books = await page.$$eval('#dmap .bk:not(.open)', b => b.map(x => { const r = x.getBoundingClientRect(); const t = x.querySelector('span'); return r.width > r.height * 1.5 && getComputedStyle(t).writingMode === 'horizontal-tb' && t.getClientRects().length > 0 && t.scrollWidth <= x.clientWidth + 1; }));
     check(books.length > 25 && books.every(Boolean), tag + ': every book should lie flat with its whole code showing, got ' + books.filter(x => !x).length + ' of ' + books.length + ' that do not');
   });
+  await step('the shelf folds and drops down', async () => {
+    const tall = () => page.evaluate(() => Math.round(document.getElementById('shelf-body').getBoundingClientRect().height));
+    const was = await tall();
+    await press('#shelf-btn');
+    await page.waitForFunction(() => document.getElementById('shelf-body').getBoundingClientRect().height < 1);
+    check(await page.isHidden('#tracker'), tag + ': the folded shelf should leave only its bar');
+    await page.evaluate(() => document.getElementById('year-3').scrollIntoView());
+    await press('#shelf-btn');
+    await page.waitForFunction(h => document.getElementById('shelf-body').getBoundingClientRect().height > h * 0.6, was);
+    check(await page.evaluate(() => document.getElementById('shelf').classList.contains('is-drop') && document.getElementById('shelf').getBoundingClientRect().top < 80), tag + ': the shelf should drop down over the plan');
+    await press('#dmap .dm-y[data-y="2"]');
+    await page.waitForFunction(() => document.getElementById('shelf-body').getBoundingClientRect().height < 1);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => scrollY === 0);
+    await press('#shelf-btn');
+    await page.waitForFunction(h => Math.abs(document.getElementById('shelf-body').getBoundingClientRect().height - h) < 2, was);
+  });
   await step('ticks and undo', async () => {
     await page.evaluate(() => WSLSA.select('2785|BASE'));
     await press('#grid .tick input');

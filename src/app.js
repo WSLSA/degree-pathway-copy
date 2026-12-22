@@ -1754,8 +1754,8 @@
     const deg = ctx.deg;
     if (!o.groupLetter) {
       return deg.fixedStructure
-        ? '<b>Single recommended pathway.</b> ' + deg.code + ' has one structure, so one WSLSA Autumn/Spring sequence covers every student, and you can still move or change any subject in it.' + (deg.majorNote ? ' ' + esc(deg.majorNote) + '.' : '')
-        : '<b>Single recommended pathway.</b> One Autumn/Spring sequence fits all ' + plural(deg.options.length, (o.majorKind === 'Minor' ? 'minor' : 'major')) + ' in ' + deg.code + ' against the published 2027 offerings; only the ' + (o.majorKind === 'Minor' ? 'minor' : 'major') + ' subjects change.';
+        ? '<b>One starting pathway.</b> ' + deg.code + ' has one structure, so one Autumn/Spring sequence is a starting point for every student, and you can still move or change any subject in it.' + (deg.majorNote ? ' ' + esc(deg.majorNote) + '.' : '')
+        : '<b>One starting pathway.</b> One Autumn/Spring sequence fits all ' + plural(deg.options.length, (o.majorKind === 'Minor' ? 'minor' : 'major')) + ' in ' + deg.code + ' against the published 2027 offerings; only the ' + (o.majorKind === 'Minor' ? 'minor' : 'major') + ' subjects change.';
     }
     const kind = (o.majorKind || 'major').toLowerCase().replace('testamur ', '');
     const d = groupDiff(ctx);
@@ -1766,14 +1766,14 @@
         ? ' Compared with Pathway ' + d.other + ', the core law and non-law subjects move in ' + d.diffs.map(function (k) { return 'Y' + k; }).join(', ') + ' to make room for ' + kind + ' subjects in the sessions they run.'
         : ' Core law and non-law subjects sit in the same sessions as Pathway ' + d.other + '; only the ' + kind + ' and choice slots move.';
     }
-    return '<b>Why Pathway ' + o.groupLetter + '?</b> ' + deg.code + ' needs ' + deg.pathwayGroups + ' recommended pathways so every ' + kind + ' fits the published Autumn/Spring offerings. Pathway ' + o.groupLetter + ' is used for ' + shared + '.' + diffText;
+    return '<b>Why Pathway ' + o.groupLetter + '?</b> ' + deg.code + ' needs ' + deg.pathwayGroups + ' starting pathways so every ' + kind + ' fits the published Autumn/Spring offerings. Pathway ' + o.groupLetter + ' is used for ' + shared + '.' + diffText;
   }
 
   function customWhy(ctx) {
     return '<b>Your own progression.</b> Set the credit points your degree needs, then fill each session with any WSU subject. Subjects from the 2027 WSLSA guides show their published sessions and campuses; subjects from the WSU subject list or typed in yourself need checking in the Handbook.' +
       ' Add a Summer session to any year to take a subject over the break or bring one forward; the guides have no Summer data, so check each Summer subject in the Handbook.' +
       (ctx.tdeg ? ' This plan started from the ' + esc(tplLabel(ctx.plan.tpl)) + ' pathway, and anything you change or choose turns gold.' : '') +
-      ' A custom plan is not a WSLSA recommendation, so confirm it with the Academic Program Advisor before you enrol.';
+      ' It is your own plan, made with a resource created by WSLSA, so confirm it with the Academic Program Advisor before you enrol.';
   }
   // How long the plan takes: from its first session to its last, counted in half years, with both ends in. A start
   // in Autumn 2024 and a finish in Autumn 2028 is nine half years, so 4.5 years, not the degree's nominal five.
@@ -1825,7 +1825,7 @@
     const o = ctx.opt;
     const own = ctx.custom && !ctx.edit;
     // a double degree breaks after its slash, so each degree keeps its own line where there is room for only one
-    $('#hero-title').innerHTML = d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + esc(t) + (i < all.length - 1 ? '<span class="slash">/</span>' : '') + '</span>'; }).join('');
+    $('#hero-title').innerHTML = d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + (i < all.length - 1 ? esc(t) + '<span class="slash">/</span>' : esc(t.slice(0, t.lastIndexOf(' ') + 1)) + '<span class="t-last">' + esc(t.slice(t.lastIndexOf(' ') + 1)) + '</span>') + '</span>'; }).join('');
     const why = function (label) {
       return '<button type="button" class="hero-pill why-btn" data-action="why" aria-expanded="' + !!ui.whyOpen + '" aria-controls="why-text">' + (ui.whyOpen ? 'Hide the explanation' : label) + '</button>' +
         '<p class="why-text" id="why-text"' + (ui.whyOpen ? '' : ' hidden') + '>' + (own ? customWhy(ctx) : pathwayWhy(ctx)) + '</p>';
@@ -2214,7 +2214,7 @@
     }).join('') + '</ul>' : '<p>The workbook flags no prerequisite gaps for this selection.</p>');
     if (r.tbc.length) {
       sec('risk-tbc', '2027 sessions TBC',
-        '<p>WSLSA placed these subjects in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
+        '<p>These subjects are placed in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
         chips('tbc', function (s) { return chip(s, where(s) + (s.chosen ? ' · your choice' : ''), true); }));
     }
     const checks = group('summer', 'Summer subjects', 'The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a>.', inPlace) +
@@ -2629,6 +2629,8 @@
           return '<button type="button" class="dm-s' + (isNext(sess) ? ' is-next' : '') + '" data-action="map-jump" data-y="' + y.year + '" data-s="' + sess + '" aria-label="' + label + '" title="' + label + '">' + SESSION_SHORT[sess] + '</button>';
         }).join('') + '</div></li>';
     }).join('') + '</ol>');
+    // what the bar says while the shelf is folded away
+    $('#shelf-sum').innerHTML = '<b>' + ctx.doneCP + '</b> of ' + ctx.deg.cp + ' CP' + '<span class="wide-only"> done' + (next ? ' · next ' + sessionLabel(next.year, next.session) : '') + '</span>';
     markHere();
   }
   // the year on screen, marked on the shelf's edge
@@ -2912,10 +2914,8 @@
   }
 
   function disclaimerText() {
-    const ex = META.explorerIntro.match(/Pathways are[^.]*\./);
-    const sheet = DEGREES[0].sheetIntro.match(/The recommended pathway[^]*$/);
     const src = META.overviewNote.match(/^Source:[^]*?Degree Guides\./);
-    return ['This explorer is a student resource from the Western Sydney Law Students\' Association and is not endorsed by the School of Law of Western Sydney University.', sheet ? sheet[0] : '', ex ? ex[0] : '', src ? src[0] : '',
+    return ['This is a student\'s own plan, customised by them with the WSLSA Degree Explorer, a resource created by the Western Sydney Law Students\' Association (WSLSA). The explorer and the plans made with it are not endorsed by the School of Law of Western Sydney University, and are not official University sequences. The pathway a plan starts from places each subject in a session it is offered in, after its prerequisites, and is there to be changed.', src ? src[0] : '',
       'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck, contact the Law Enquiry Team at ' + LAW_ENQUIRY + ' or your Academic Program Advisor.',
       'If you started your degree before 2027, plan your 2027 subjects with the 2026 Handbook, which reflects the curriculum for your course.'].filter(Boolean).join(' ');
   }
@@ -2959,7 +2959,7 @@
         return '<button type="button" class="chip" data-action="enq-topic" data-topic="' + t.id + '" aria-pressed="' + (t.id === ui.enqTopic) + '">' + esc(t.label) + '</button>';
       }).join('') + '</div>' +
       '<h3>Added to your email</h3><dl class="enq-context" id="enq-context"></dl>' +
-      '<p class="enq-to">This explorer is a student resource from WSLSA and is not endorsed by the School of Law of Western Sydney University. If you get stuck, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a> or your Academic Program Advisor.</p>' +
+      '<p class="enq-to">You customise your own plan here with a resource created by WSLSA, and it is not endorsed by the School of Law of Western Sydney University. If you get stuck, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a> or your Academic Program Advisor.</p>' +
       '<div class="enq-actions"><a class="tbtn tbtn-primary" id="enq-email" data-action="enq-email" href="mailto:' + LAW_ENQUIRY + '">Email School of Law →</a>' +
       '<button type="button" class="tbtn tbtn-outline" data-action="enq-copy">Copy Email Draft</button>' +
       '<button type="button" class="tbtn tbtn-outline" data-action="print" title="Save your guide as a PDF, then attach it to your email">Save PDF to Attach</button></div></div>';
@@ -3026,7 +3026,7 @@
   const TOUR_STEPS = [
     { title: 'Choose your degree', text: 'Start here. Press the title to pick your degree. The line under it is yours to change too: your major or minor, the Handbook you follow, full-time or part-time, and a campus to highlight.', targets: ['#cover-main'], top: true },
     { title: 'Key facts and progress', text: 'The credit points your degree requires, when you are on track to finish and the official 2027 Handbook are here, and the bar counts the credit points you have ticked off.', targets: ['#hero-meta', '#progress-box'], top: true },
-    { title: 'Your degree on a shelf', text: 'Every subject is a book. Its colour is what it counts as, and it fills in once you have completed it. Press a book to go to that subject, or press a year or session on the shelf edge, which stays on screen as you scroll. The meters above pick out one kind of subject.', targets: ['#shelf'] },
+    { title: 'Your degree on a shelf', text: 'Every subject is a book. Its colour is what it counts as, and it fills in once you have completed it. Press a book to go to that subject, or press a year or session on the shelf edge, which stays on screen as you scroll. The meters above pick out one kind of subject. The bar on top folds the whole shelf away and drops it down again.', targets: ['#shelf'] },
     { title: 'Next to enrol', text: 'This is your next session. Copy codes gives you the subject codes for MySR and Export .ics saves a calendar reminder. Already studying? Import my progress rebuilds your plan from a PDF, and Tick off from my results ticks subjects from text you paste.', targets: ['.desk'] },
     { title: 'Plan tools', text: 'Undo and Redo step through your changes (' + UNDO_KEYS + ' and ' + REDO_KEYS + '). Re-Pace / switch load changes your load for the rest of your degree, with a Leave of Absence, a Spring start and Fast-Track. Plan tools holds Auto-fill, Pin snapshot, a degree transfer and your own custom plan.', targets: ['#section-tools'] },
     { title: 'Your subjects', text: 'Tick a subject when you pass it. Press a subject for its tools: Change swaps it, Move to sends it to any session, Chain shows what it depends on and unlocks, Defer moves it to the next session it runs in, and Remove takes it out. Open slots let you pick an LLB Alternate, and you can drag one subject onto another to swap them.', targets: ['#grid .subj'], fallback: '#grid' },
@@ -3250,7 +3250,7 @@
   // an edited pathway, or the student's own plan copied from one, can go back to the WSLSA order
   function canResetSequence(ctx) { return !!(ctx.edit || (isCustom() && ctx.plan.tpl && (!ctx.plan.start || ctx.plan.byBook))); }
   function renderSectionHead(ctx) {
-    $('#section-kicker').textContent = (ctx.edit ? 'Your edited pathway' : ctx.custom ? 'Custom pathway' : 'Recommended pathway') + ', 2027';
+    $('#section-kicker').textContent = (ctx.edit ? 'Your edited pathway' : ctx.custom ? 'Your own plan' : 'Starting pathway, yours to customise') + ', 2027';
     const item = function (action, label, title, off) { return '<button type="button" class="tbtn pop-item" data-action="' + action + '"' + (title ? ' title="' + esc(title) + '"' : '') + (off ? ' disabled' : '') + '>' + label + '</button>'; };
     $('#section-tools').innerHTML = '<div class="tool-group tool-group-history">' + historyButtons() + '</div>' +
       '<button type="button" class="tbtn tbtn-outline" data-action="repace-open" title="Change your load for the rest of your degree, take a session off, start in Spring or finish earlier">Re-Pace / switch load</button>' +
@@ -5192,7 +5192,7 @@
       'DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z'),
       'DTSTART;VALUE=DATE:' + day(start), 'DTEND;VALUE=DATE:' + day(after),
       'SUMMARY:' + icsText(label + ' session (approximate start)'),
-      'DESCRIPTION:' + icsText('Planned subjects:\n' + planned.join('\n') + '\n\nThis date is an estimate. Check the WSU key dates and your enrolment dates. From the WSLSA Degree Pathway Explorer.'),
+      'DESCRIPTION:' + icsText('Planned subjects:\n' + planned.join('\n') + '\n\nThis date is an estimate. Check the WSU key dates and your enrolment dates. From the WSLSA Degree Explorer.'),
       'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsText(label + ' is about two weeks away. Check your enrolment.'), 'TRIGGER:-P14D', 'END:VALARM',
       'END:VEVENT', 'END:VCALENDAR'];
     const url = URL.createObjectURL(new Blob([lines.map(icsFold).join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' }));
@@ -7187,7 +7187,7 @@
         (t && t.qrSvg ? '<div class="pd-qr">' + t.qrSvg + '<div class="pd-url"><b>Scan for the</b>2027 Handbook</div></div>' : '') +
         '</div></header>';
     }
-    const badge = o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single recommended pathway';
+    const badge = o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single pathway';
     const facts = [
       ['Credit points', d.cp + ' CP'],
       ['Duration', fmt(d.ftYears) + ' yrs FT · ' + fmt(d.ptYears) + ' yrs PT'],
@@ -7315,7 +7315,7 @@
   function pdDisclaimer(ctx) {
     const o = ctx.opt;
     const subject = ctx.custom
-      ? 'a custom plan' + (ctx.tdeg ? ' based on ' + esc(ctx.tdeg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) : ' built by the student') + '. A custom plan is the student\'s own and is not a WSLSA recommendation. Units marked ◆ are the student\'s own choices or changes.'
+      ? 'a custom plan' + (ctx.tdeg ? ' based on ' + esc(ctx.tdeg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) : ' built by the student') + '. Units marked ◆ are the student\'s own choices or changes.'
       : esc(ctx.deg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) + '. Units marked ◆ are the student\'s own selections.';
     return '<div class="pd-disclaimer"><b>Disclaimer.</b> ' + esc(disclaimerText()) + ' Generated ' + esc(today()) + ' from ' + esc(META.sourceWorkbook) + ' for ' + subject + '<div class="pd-footline">' + FOOT_LINE + '</div></div>';
   }
@@ -7487,6 +7487,7 @@
   function showPage(page, remember) {
     if (PAGES.indexOf(page) < 0) page = 'plan';
     if (page === ui.page) return false;
+    dropShelfAway();
     if (ui.page) ui.left[ui.page] = window.scrollY;
     if (remember) history.pushState({ page: page }, '');
     ui.page = page;
@@ -7514,14 +7515,60 @@
   });
   // Once the page is scrolled the shelf slides up under the masthead until only its edge, with the years on it, is left:
   // --shelf-hide is how much of it goes, and --edge-h what stays.
+  // Folded away, only its bar is left, and that is what stays.
   function syncShelf() {
+    // measured once it has finished moving, not on the way
+    if (ui.shelfMoving) return;
     const shelf = $('#shelf');
     const edge = shelf.querySelector('.dm-edge');
     const all = shelf.hidden ? 0 : shelf.offsetHeight;
-    const keep = all && edge ? Math.ceil(shelf.getBoundingClientRect().bottom - edge.getBoundingClientRect().top) : 0;
+    const bar = shelf.matches('.is-shut, .is-drop') || !edge;
+    const keep = !all || bar ? all : Math.ceil(shelf.getBoundingClientRect().bottom - edge.getBoundingClientRect().top);
     setRootSize('--edge-h', keep);
     setRootSize('--shelf-hide', Math.max(0, all - keep));
   }
+  // The whole shelf is one drop-down. At the top of the plan it opens in its place, and the choice is remembered. Further
+  // down, where only the bar of a folded shelf is on screen, it drops down over the plan and goes back up once it is used.
+  const SHELF_KEY = 'wslsa-2027-shelf';
+  let shelfTimer = null;
+  function markShelf(open) {
+    $('#shelf').classList.toggle('is-shut', !open);
+    $('#shelf-btn').setAttribute('aria-expanded', String(open));
+    $('#shelf-do').textContent = open ? 'Hide' : 'Show';
+  }
+  function setShelf(open) {
+    const shelf = $('#shelf');
+    const head = $('.topbar').getBoundingClientRect().bottom;
+    const wasDrop = shelf.classList.contains('is-drop');
+    if (open) shelf.classList.toggle('is-drop', $('#cover').getBoundingClientRect().bottom < head - 8);
+    const over = wasDrop || shelf.classList.contains('is-drop');
+    if (!over) { try { localStorage.setItem(SHELF_KEY, open ? 'open' : 'shut'); } catch (e) { /* this visit only */ } }
+    ui.shelfMoving = true;
+    markShelf(open);
+    if (open && !over) {
+      // low on the screen, the page moves up with it so that all of it can be seen
+      const floor = ['.pages', '.enq-pill'].reduce(function (low, q) {
+        const r = $(q) ? $(q).getBoundingClientRect() : null;
+        return r && r.height && r.top > window.innerHeight / 2 ? Math.min(low, r.top) : low;
+      }, window.innerHeight);
+      const top = shelf.getBoundingClientRect().top;
+      const more = Math.min(top + $('#shelf-btn').offsetHeight + shelf.querySelector('.shelf-in').scrollHeight - floor, top - head);
+      if (more > 0) window.scrollBy({ top: more, behavior: scrollMode() });
+    }
+    clearTimeout(shelfTimer);
+    shelfTimer = setTimeout(function () {
+      ui.shelfMoving = false;
+      if (!open) shelf.classList.remove('is-drop');
+      syncShelf();
+    }, motionOK() ? 340 : 0);
+  }
+  function dropShelfAway(back) {
+    if (!$('#shelf').matches('.is-drop:not(.is-shut)')) return false;
+    setShelf(false);
+    if (back) $('#shelf-btn').focus({ preventScroll: true });
+    return true;
+  }
+  try { if (localStorage.getItem(SHELF_KEY) === 'shut') markShelf(false); } catch (e) { /* open, as it is the first time */ }
   function closePops() {
     document.querySelectorAll('.pop-menu:not([hidden])').forEach(function (m) {
       m.hidden = true;
@@ -7534,6 +7581,7 @@
     if (!t.closest) return;
     if (ui.enqOpen && !t.closest('#enquiry-box, [data-action="enq-open"]')) setEnquiryOpen(false);
     if (!t.closest('.pop')) closePops();
+    if (!t.closest('#shelf')) dropShelfAway();
   });
   function setTopMenu(open) {
     $('#top-actions').classList.toggle('is-open', open);
@@ -7560,6 +7608,8 @@
     }
     const a = el.dataset.action;
     const ctx = lastCtx;
+    // going somewhere from a shelf that is over the plan puts it away, so the place it goes to can be seen
+    if (a !== 'shelf-toggle' && el.closest('#shelf')) dropShelfAway(ev.detail === 0);
     switch (a) {
       case 'theme-toggle': {
         const next = currentTheme() === 'dark' ? 'light' : 'dark';
@@ -7645,6 +7695,7 @@
         transition(function () { setYearFold(+el.dataset.y, fold); }, true);
         break;
       }
+      case 'shelf-toggle': setShelf($('#shelf').classList.contains('is-shut')); break;
       case 'map-jump': {
         const y = +el.dataset.y;
         const box = document.getElementById('year-' + y);
@@ -7693,7 +7744,7 @@
         delete state.edits[key];
         ui.folded = null;
         render();
-        toast('Pathway reset to the WSLSA recommendation' + (guideCohort(key) === 'pre2027' ? ', in the pre-2027 structure' : '') + '.', { action: 'undo', label: 'Undo' });
+        toast('Pathway reset to its starting point' + (guideCohort(key) === 'pre2027' ? ', in the pre-2027 structure' : '') + '.', { action: 'undo', label: 'Undo' });
         break;
       }
       case 'export-open': openExport(); break;
@@ -8255,6 +8306,7 @@ ui.tab = ui.degreeTab = 'pre2027';
         return;
       }
       if (ui.modal) { closeModal(); return; }
+      if (dropShelfAway(true)) return;
       if (ui.enqOpen) {
         const inside = el.closest && el.closest('#enquiry-box');
         setEnquiryOpen(false);
