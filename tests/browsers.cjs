@@ -67,6 +67,21 @@ async function walk(browser, engine, device) {
     });
     check(!bad.length, tag + ': every degree should draw its whole pathway, got ' + bad.join('; '));
   });
+  await step('goes between the pages', async () => {
+    await page.evaluate(() => WSLSA.select('2785|BASE'));
+    for (const [to, holds] of [['checks', '#advisory .sheet-head'], ['subjects', '#cat-results tbody tr'], ['degree', '#details .structure-row']]) {
+      await page.click('.page-tab[data-page="' + to + '"]');
+      check(await page.isVisible(holds) && await page.isHidden('#grid'), tag + ': the ' + to + ' page should open on its own');
+    }
+    await page.goBack();
+    await page.waitForFunction(() => document.body.dataset.page === 'subjects');
+    await page.click('.page-tab[data-page="plan"]');
+    check(await page.isVisible('#grid') && await page.isVisible('#shelf'), tag + ': the plan should come back');
+  });
+  await step('the shelf reads across', async () => {
+    const books = await page.$$eval('#dmap .bk:not(.open)', b => b.map(x => { const r = x.getBoundingClientRect(); const t = x.querySelector('span'); return r.width > r.height * 1.5 && getComputedStyle(t).writingMode === 'horizontal-tb' && t.getClientRects().length > 0 && t.scrollWidth <= x.clientWidth + 1; }));
+    check(books.length > 25 && books.every(Boolean), tag + ': every book should lie flat with its whole code showing, got ' + books.filter(x => !x).length + ' of ' + books.length + ' that do not');
+  });
   await step('ticks and undo', async () => {
     await page.evaluate(() => WSLSA.select('2785|BASE'));
     await press('#grid .tick input');
@@ -139,7 +154,11 @@ async function walk(browser, engine, device) {
   if (device) {
     await step('fits the phone', async () => {
       await page.evaluate(() => window.scrollTo(0, 0));
-      check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), tag + ': nothing should scroll sideways on a phone');
+      for (const at of ['checks', 'subjects', 'degree', 'plan']) {
+        await page.click('.page-tab[data-page="' + at + '"]');
+        check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), tag + ': nothing on the ' + at + ' page should scroll sideways on a phone');
+      }
+      check(await page.evaluate(() => Math.abs(document.getElementById('pages').getBoundingClientRect().bottom - window.innerHeight) < 2), tag + ': the page tabs should sit along the bottom');
     });
   }
   check(!errors.length, tag + ': page errors: ' + errors.slice(0, 3).join(' | '));
@@ -147,12 +166,12 @@ async function walk(browser, engine, device) {
 }
 
 (async () => {
-  for (const engine of ENGINES) {
+  await Promise.all(ENGINES.map(async engine => {
     const browser = await pw[engine].launch();
     await walk(browser, engine, '');
-    await walk(browser, engine, engine === 'webkit' ? 'iPhone 13' : engine === 'chromium' ? 'Pixel 7' : 'iPhone 13');
+    await walk(browser, engine, engine === 'chromium' ? 'Pixel 7' : 'iPhone 13');
     await browser.close();
-  }
+  }));
   console.log(`\n${passes} checks passed, ${failures} failed (${ENGINES.join(', ')})`);
   process.exit(failures ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

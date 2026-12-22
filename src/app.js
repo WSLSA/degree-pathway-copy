@@ -334,7 +334,7 @@
   const STORE_KEY = 'wslsa-2027-pathway-explorer:v1';
   const DEFAULT_EXPORT = { mode: 'A', orient: 'portrait', ticks: true, llbSession: 'all', llbCampus: false, llbTbc: true };
   let state = sanitise(readStore());
-  const ui = { tab: 'structure', cat: { q: '', comp: '', session: '', inPlan: false, area: '' }, modal: null, picker: null, assign: null, whyOpen: false, advisoryOpen: false, gridQ: '', viewFold: {}, yearInfo: {}, matchIds: [], matchAt: -1, enqOpen: false, enqTopic: 'transition', tour: null, repace: null, transfer: null, credit: null };
+  const ui = { page: '', left: {}, tab: 'structure', degreeTab: 'structure', cat: { q: '', comp: '', session: '', inPlan: false, area: '' }, modal: null, picker: null, assign: null, whyOpen: false, gridQ: '', viewFold: {}, yearInfo: {}, matchIds: [], matchAt: -1, enqOpen: false, enqTopic: 'transition', tour: null, repace: null, transfer: null, credit: null };
 
   function readStore() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { return null; }
@@ -1234,7 +1234,7 @@
     // the first session to enrol in is open, and the rest wait folded until asked for, unless the list is short
     const sessOpen = function (gs, i) { return ui.guideSess && ui.guideSess[gs.k] != null ? ui.guideSess[gs.k] : i === 0 || g.items.length <= 8; };
     box.style.setProperty('--pin-w', '0px');
-    setHTML(box, '<button type="button" class="guide-pin" data-action="guide-pin" aria-pressed="' + pinned + '" title="' + (pinned ? 'Put the guide back in the page' : 'Keep the guide at the bottom of the screen while you scroll your plan') + '"><span aria-hidden="true">📌</span><span class="gp-text"> ' + (pinned ? 'Unpin Guide' : 'Pin Guide to Bottom') + '</span><span class="sr-only gp-sr">' + (pinned ? 'Unpin Guide' : 'Pin Guide to Bottom') + '</span></button>' +
+    setHTML(box, '<button type="button" class="guide-pin" data-action="guide-pin" aria-pressed="' + pinned + '" title="' + (pinned ? 'Put the guide back in the page' : 'Keep the guide at the bottom of the screen while you scroll your plan') + '"><span aria-hidden="true"></span><span class="gp-text"> ' + (pinned ? 'Unpin Guide' : 'Pin Guide to Bottom') + '</span><span class="sr-only gp-sr">' + (pinned ? 'Unpin Guide' : 'Pin Guide to Bottom') + '</span></button>' +
       '<details class="guide" id="guide-box"' + (open ? ' open' : '') + '>' +
       '<summary><span class="guide-label">Suggested Remaining Guide</span><span class="guide-counts"><b>' + g.cp + ' CP</b> to place<span class="guide-kinds"> · ' + order.map(count).join(' · ') + '</span></span>' +
       '<span class="adv-cta">' + (open ? 'Hide guide' : 'View guide') + '</span></summary>' +
@@ -1665,18 +1665,17 @@
   }
   // the first session with a subject not yet ticked off; in a plan with past years, sessions that have
   // already begun are passed over, as their subjects are under way
+  // the subjects planned for sessions that have already begun and not yet ticked, leaving out any still to be chosen
+  function pastOpen(ctx) {
+    const begun = ctxBegun(ctx);
+    return ctx.slots.filter(function (s) { return !s.done && !s.pending && orderIdx(s.year, s.session) < begun; });
+  }
   function nextSession(ctx) {
     const open = ctxBegun(ctx);
     return sessionsInOrder(ctx).find(function (x) { return orderIdx(x.year, x.session) >= open && x.slots.some(function (s) { return !s.done; }); }) || null;
   }
 
   // ======================================================================== render: pieces
-  const ROMAN = [['M', 1000], ['CM', 900], ['D', 500], ['CD', 400], ['C', 100], ['XC', 90], ['L', 50], ['XL', 40], ['X', 10], ['IX', 9], ['V', 5], ['IV', 4], ['I', 1]];
-  function roman(n) {
-    let out = '';
-    ROMAN.forEach(function (r) { while (n >= r[1]) { out += r[0]; n -= r[1]; } });
-    return out;
-  }
   // Card family: law, non-law and major cards are fixed; every slot the student fills is a gold "choice" card.
   function kindClass(s) {
     if (s.kind === 'cslot') return s.cardClass;
@@ -1710,9 +1709,6 @@
     return offer.codes.map(function (c) { return pill(c); }).join('') +
       (offer.y2026 ? '<span class="pill pill-y2026" data-tip="2027 session not yet published: 2026 session shown">2026</span>' : '');
   }
-  const LOCK_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-  const OK_ICON = '<svg class="adv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.3 2.9 2.9 5.5-6"/></svg>';
-  const ALERT_ICON = '<svg class="adv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4.5M12 17.2v.3" stroke-linecap="round"/></svg>';
 
   function builtInMajor(deg) {
     const m = deg.components.map(function (c) { return /^(\w{4}) (.+?), (Testamur Major|Major|Minor)/.exec(c); }).filter(Boolean)[0];
@@ -1803,31 +1799,31 @@
   function heroPills(ctx) {
     const f = finishText(ctx);
     const began = (planStart() < START_YEAR ? 'Started ' : 'Starting ') + planStart();
-    return stagePill(ctx) + '<span class="hero-pill hp-cp" title="Credit points the degree requires"><span class="num">' + ctx.deg.cp + '</span> CP</span>' +
+    return '<span class="hero-pill hp-cp" title="Credit points the degree requires"><span class="num">' + ctx.deg.cp + '</span> CP</span>' +
       '<span class="hero-pill hp-finish" title="' + esc(began + (f.span ? ' · ' + f.span + ' is ' + fmt(f.years) + (f.years === 1 ? ' year' : ' years') + ', counting the first and last sessions' : '')) + '">Finish ' + esc(f.at) + (f.how ? ' <small>· ' + esc(f.how) + '</small>' : '') + '</span>' +
+      stagePill(ctx) +
       '<a class="hero-pill hp-link" href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">' + (ctx.custom && !ctx.tdeg ? 'WSU Handbook ↗' : '2027 Handbook ↗') + '</a>';
   }
   function renderHero(ctx) {
     const d = ctx.deg;
     const o = ctx.opt;
-    if (ctx.custom && !ctx.edit) {
-      $('#hero-title').innerHTML = titleHTML(d.title);
-      $('#hero-meta').innerHTML = '<span class="course" title="Course code">' + esc(ctx.plan.code || 'Custom') + '</span>' +
-        '<span class="major">' + (ctx.tdeg ? 'Based on ' + esc(tplLabel(ctx.plan.tpl)) : 'Built from scratch') + '</span>' +
-        '<span class="pbadge">Custom pathway</span>' + heroPills(ctx) +
-        '<button type="button" class="why-btn" data-action="why" aria-expanded="' + !!ui.whyOpen + '" aria-controls="why-text">' + (ui.whyOpen ? 'Hide explanation ▴' : 'About custom plans ▾') + '</button>' +
-        '<p class="why-text" id="why-text"' + (ui.whyOpen ? '' : ' hidden') + '>' + customWhy(ctx) + '</p>';
+    const own = ctx.custom && !ctx.edit;
+    // a double degree breaks after its slash, so each degree keeps its own line where there is room for only one
+    $('#hero-title').innerHTML = d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + esc(t) + (i < all.length - 1 ? '<span class="slash">/</span>' : '') + '</span>'; }).join('');
+    const why = function (label) {
+      return '<button type="button" class="hero-pill why-btn" data-action="why" aria-expanded="' + !!ui.whyOpen + '" aria-controls="why-text">' + (ui.whyOpen ? 'Hide the explanation' : label) + '</button>' +
+        '<p class="why-text" id="why-text"' + (ui.whyOpen ? '' : ' hidden') + '>' + (own ? customWhy(ctx) : pathwayWhy(ctx)) + '</p>';
+    };
+    if (own) {
+      $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + esc(ctx.plan.code || 'Custom') + '</span>' +
+        '<span class="hero-pill pbadge">Custom pathway</span>' + heroPills(ctx) + why('About custom plans');
       document.title = 'WSLSA Degree Explorer · ' + (ctx.plan.code ? ctx.plan.code + ' ' : '') + d.title + ' (custom)';
       return;
     }
-    $('#hero-title').innerHTML = titleHTML(d.title);
-    $('#hero-meta').innerHTML = '<span class="course" title="Course code">' + d.code + '</span>' +
-      '<span class="major">' + esc(o.majorCode === 'BASE' && !builtInMajor(d) && !d.majorNote ? 'No major or minor' : selectionLabel(ctx)) + '</span>' +
-      '<span class="pbadge">' + (o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single pathway') + '</span>' +
-      (ctx.edit ? '<span class="pbadge pbadge-edit" title="Your changes to this pathway are kept in this browser. Reset to Default Sequence in Plan Tools puts the WSLSA order back.">Edited by you</span>' : '') +
-      (ctxCohort(ctx) === 'pre2027' ? '<button type="button" class="pbadge pbadge-pre" data-action="pre-tab" title="' + esc(COHORT_LABEL.pre2027) + '. Press to see the University\'s pre-2027 sequence.">Pre-2027 structure</button>' : '') + heroPills(ctx) +
-      '<button type="button" class="why-btn" data-action="why" aria-expanded="' + !!ui.whyOpen + '" aria-controls="why-text">' + (ui.whyOpen ? 'Hide explanation ▴' : 'Why this pathway? ▾') + '</button>' +
-      '<p class="why-text" id="why-text"' + (ui.whyOpen ? '' : ' hidden') + '>' + pathwayWhy(ctx) + '</p>';
+    $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + d.code + '</span>' +
+      '<span class="hero-pill pbadge">' + (o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single pathway') + '</span>' +
+      (ctx.edit ? '<span class="hero-pill pbadge-edit" title="Your changes to this pathway are kept in this browser. Reset to default sequence in Plan tools puts the WSLSA order back.">Edited by you</span>' : '') +
+      (ctxCohort(ctx) === 'pre2027' ? '<button type="button" class="hero-pill pbadge-pre" data-action="pre-tab" title="' + esc(COHORT_LABEL.pre2027) + '. Press to see the University\'s pre-2027 sequence.">Pre-2027 structure</button>' : '') + heroPills(ctx) + why('Why this pathway?');
     document.title = 'WSLSA Degree Explorer · ' + d.code + ' ' + d.title + (ctx.edit ? ' (edited)' : '');
   }
 
@@ -1856,19 +1852,16 @@
   }
   function renderTracker(ctx) {
     const groups = requirementGroups(ctx);
-    // on a wide screen the meters sit in the dock, beside the progress, and stay in sight; otherwise under the advisory
+    // each meter also names its colour on the shelf below, so the row is the shelf's key as well
     const box = $('#tracker');
-    box.hidden = groups.length < 2;
-    const items = groups.map(function (t) {
+    box.hidden = !groups.length;
+    if (ui.trackKey && !groups.some(function (t) { return t.key === ui.trackKey; })) ui.trackKey = '';
+    setHTML(box, '<ul class="track">' + groups.map(function (t) {
       const left = t.cp - t.done - t.planned;
       const tip = t.done + ' CP completed, ' + t.planned + ' CP planned' + (left > 0 ? ', ' + left + ' CP still to choose or place' : '');
-      return '<li class="track-item tk-' + t.key + (t.done >= t.cp ? ' is-done' : '') + '"><button type="button" class="track-btn" data-action="track-filter" data-k="' + t.key + '" aria-pressed="' + (ui.trackKey === t.key) + '" title="' + esc(t.label + ': ' + tip + '. Press to pick these out in your plan.') + '"><span class="track-top"><span class="track-label"><span class="tl-full">' + esc(t.label) + '</span><span class="tl-short" aria-hidden="true">' + esc(t.short) + '</span></span><span class="track-num"><b>' + t.done + '</b> / ' + t.cp + ' CP</span></span>' +
+      return '<li class="track-item tk-' + t.key + (t.done >= t.cp ? ' is-done' : '') + '"><button type="button" class="track-btn" data-action="track-filter" data-k="' + t.key + '" aria-pressed="' + (ui.trackKey === t.key) + '" title="' + esc(t.label + ': ' + tip + '. Press to pick these out in your plan.') + '"><span class="track-top"><span class="track-label">' + esc(t.label) + '</span><span class="track-num"><b>' + t.done + '</b> / ' + t.cp + ' CP</span></span>' +
         '<span class="track-bar" role="img" aria-label="' + esc(t.label + ': ' + tip) + '"><i class="tb-done" style="width:' + (t.done / t.cp * 100) + '%"></i><i class="tb-plan" style="width:' + (t.planned / t.cp * 100) + '%"></i></span></button></li>';
-    }).join('');
-    if (ui.trackKey && !groups.some(function (t) { return t.key === ui.trackKey; })) ui.trackKey = '';
-    setHTML(box, '<ul class="track">' + items + '</ul>');
-    const inline = $('#dock-track');
-    if (inline) { inline.hidden = groups.length < 2; inline.innerHTML = items; }
+    }).join('') + '</ul>');
   }
   // Picks out the cards of one kind of requirement: the rest dim, and the page goes to the first one not yet completed.
   function applyTrack() {
@@ -1955,23 +1948,28 @@
       if (t < 1) requestAnimationFrame(frame); else c.remove();
     })(start);
   }
+  // The cover reads as a sentence, and each part of it that can change is a control. The words on show are laid over by
+  // the real select, so a phone still opens its own picker and a keyboard or a screen reader finds a plain list.
+  function saySelect(id, label, shown, options, tip) {
+    return '<span class="say-pick"><span class="say-t" aria-hidden="true">' + esc(shown) + '</span><select id="' + id + '" aria-label="' + esc(label) + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + options + '</select></span>';
+  }
   function renderDock(ctx) {
     const deg = ctx.deg;
     const single = DEGREES.filter(function (d) { return d.code === '2848'; });
     const dbl = DEGREES.filter(function (d) { return d.code !== '2848'; });
     function degOpt(d) { return '<option value="' + d.code + '"' + (!isCustom() && d.code === state.degree ? ' selected' : '') + '>' + esc(d.label) + '</option>'; }
     const own = state.custom ? 'Custom: ' + customName(state.custom, state.custom.tpl ? DEG[state.custom.tpl.split('|')[0]] : null) : 'Build my own degree…';
-    const degSelect = '<div class="select-wrap"><select id="sel-degree" aria-label="Degree">' +
+    $('#dock-degree').innerHTML = '<select id="sel-degree" aria-label="Degree" title="Change your degree">' +
       '<optgroup label="Single degree">' + single.map(degOpt).join('') + '</optgroup>' +
       '<optgroup label="Double degrees">' + dbl.map(degOpt).join('') + '</optgroup>' +
-      '<optgroup label="Your own"><option value="' + CUSTOM + '"' + (isCustom() ? ' selected' : '') + '>' + esc(own) + '</option></optgroup></select></div>';
+      '<optgroup label="Your own"><option value="' + CUSTOM + '"' + (isCustom() ? ' selected' : '') + '>' + esc(own) + '</option></optgroup></select>';
 
-    let majorField;
+    let major;
     if (isCustom()) {
-      majorField = '<input class="input" id="custom-name" maxlength="120" autocomplete="off" placeholder="Type your degree, e.g. Bachelor of Laws (Graduate Entry)" value="' + esc(ctx.plan.name) + '">';
+      major = '<span class="say-w">called</span> <input class="say-input" id="custom-name" aria-label="Degree name" maxlength="120" autocomplete="off" placeholder="Type your degree, e.g. Bachelor of Laws (Graduate Entry)" value="' + esc(ctx.plan.name) + '"><span class="say-w">' + (ctx.tdeg ? 'based on ' + esc(tplLabel(ctx.plan.tpl)) : 'built from scratch') + '</span>';
     } else if (deg.fixedStructure) {
       const built = builtInMajor(deg);
-      majorField = '<div class="locked" id="major-locked"' + (deg.majorNote ? ' title="' + esc(deg.majorNote) + '"' : '') + '><span>' + (deg.majorNote ? '<b>Your major and minor.</b> Fill their slots' : '<b>One structure.</b> ' + (built ? 'Built-in: ' + esc(built) : 'No major or minor to choose')) + '</span></div>';
+      major = '<span class="say-w locked" id="major-locked"' + (deg.majorNote ? ' title="' + esc(deg.majorNote) + '"' : '') + '>with ' + (deg.majorNote ? '<b>your major and minor</b> chosen in their slots' : built ? '<b>' + esc(built) + '</b> built in' : '<b>no major or minor</b> to choose') + '</span>';
     } else {
       const opts = deg.options.map(function (k) { return OPT[k]; });
       const letters = Array.from(new Set(opts.map(function (o) { return o.groupLetter; })));
@@ -1979,40 +1977,34 @@
       const inner = letters.length > 1
         ? letters.map(function (L) { return '<optgroup label="Pathway ' + L + '">' + opts.filter(function (o) { return o.groupLetter === L; }).map(optHtml).join('') + '</optgroup>'; }).join('')
         : opts.map(optHtml).join('');
-      majorField = '<div class="select-wrap"><select id="sel-major" aria-label="Major or minor">' + inner + '</select></div>';
+      major = '<span class="say-w">with</span> ' + saySelect('sel-major', 'Major or minor', ctx.opt.majorLabel, inner);
     }
+    // the Handbook structure the plan is shown in: a student who started before 2027 follows the pre-2027 one
+    const cohort = ctxCohort(ctx);
+    const pre = cohort === 'pre2027';
+    const handbook = '<span class="say-w">under the</span> ' + saySelect('sel-cohort', 'Handbook', pre ? 'Pre-2027 Handbook' : '2027 Handbook',
+      '<option value="2027"' + (pre ? '' : ' selected') + ' title="' + esc(COHORT_LABEL['2027']) + '">2027 Handbook</option>' +
+      '<option value="pre2027"' + (pre ? ' selected' : '') + ' title="Started in 2026 or earlier. ' + esc(COHORT_LABEL.pre2027) + '">Pre-2027 Handbook</option>', COHORT_LABEL[cohort]);
+    const began = pre && (!ctx.custom || ctx.plan.byBook) ? '<span class="say-w">started in</span> ' + saySelect('sel-began', 'Year you started', planStart(), PAST_STARTS.map(function (y) { return '<option value="' + y + '"' + (y === planStart() ? ' selected' : '') + '>' + y + '</option>'; }).join(''), 'The year you started your degree') : '';
+    const pace = paceNow(ctx);
+    const load = '<span class="say-load" role="group" aria-label="Enrolment load">' +
+      '<button type="button" data-action="load" data-load="FT" aria-pressed="' + (pace === 40) + '" title="40 CP per session">Full-time</button>' +
+      '<button type="button" data-action="load" data-load="PT" aria-pressed="' + (pace === 20) + '" title="20 CP per session (indicative)">Part-time</button>' +
+      (pace === 30 ? '<button type="button" data-action="repace-open" aria-pressed="true" title="30 CP per session, set in Re-Pace">30 CP</button>' : '') + '</span>';
     const home = deg.campusList.map(function (n) { return Object.keys(META.campuses).find(function (c) { return META.campuses[c] === n; }); }).filter(Boolean);
     const others = PRIMARY_CAMPUSES.filter(function (c) { return home.indexOf(c) < 0; });
     const campOpt = function (c) { return '<option value="' + c + '"' + (state.campus === c ? ' selected' : '') + '>' + c + ' · ' + esc(META.campuses[c]) + '</option>'; };
-    const campusSelect = '<div class="select-wrap"><select id="sel-campus" aria-label="Highlight a campus">' +
+    const campus = '<span class="say-w">highlighting</span> ' + saySelect('sel-campus', 'Highlight a campus', state.campus ? META.campuses[state.campus] : 'all campuses',
       '<option value="">All campuses</option>' +
       (home.length ? '<optgroup label="This degree\'s campuses">' + home.map(campOpt).join('') + '</optgroup>' : '') +
-      '<optgroup label="' + (home.length ? 'Other campuses' : 'Campuses') + '">' + others.map(campOpt).join('') + '</optgroup></select></div>';
-    const load = '<div class="segmented" role="group" aria-label="Enrolment load">' +
-      '<button type="button" data-action="load" data-load="FT" aria-pressed="' + (paceNow(ctx) === 40) + '" title="40 CP per session">Full-time</button>' +
-      '<button type="button" data-action="load" data-load="PT" aria-pressed="' + (paceNow(ctx) === 20) + '" title="20 CP per session (indicative)">Part-time</button>' +
-      (paceNow(ctx) === 30 ? '<button type="button" data-action="repace-open" aria-pressed="true" title="30 CP per session, set in Re-Pace">30 CP</button>' : '') + '</div>';
+      '<optgroup label="' + (home.length ? 'Other campuses' : 'Campuses') + '">' + others.map(campOpt).join('') + '</optgroup>', 'Subjects that run at this campus stand out in your plan');
+    $('#dock').innerHTML = [major, handbook, began, load, campus].filter(Boolean).map(function (x) { return '<span class="say">' + x + '</span>'; }).join(' ');
 
     const total = deg.cp;
     const done = ctx.doneCP;
-    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
-    const progress = '<div class="progress"><div class="progress-top"><span class="field-label">Progress</span>' +
-      '<span class="progress-num" id="progress-num"><span class="num">' + done + '</span> / ' + total + ' <small>CP</small></span></div>' +
-      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '" aria-label="Credit points completed"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="progress-meta" id="progress-meta">' + progressMeta(ctx) + '</div></div>';
-
-    // the Handbook structure the plan is shown in: a student who started before 2027 follows the pre-2027 one
-    const cohort = ctxCohort(ctx);
-    const handbook = '<div class="select-wrap"><select id="sel-cohort" aria-label="Handbook" title="' + esc(COHORT_LABEL[cohort]) + '">' +
-      '<option value="2027"' + (cohort === '2027' ? ' selected' : '') + ' title="' + esc(COHORT_LABEL['2027']) + '">2027 Handbook</option>' +
-      '<option value="pre2027"' + (cohort === 'pre2027' ? ' selected' : '') + ' title="Started in 2026 or earlier. ' + esc(COHORT_LABEL.pre2027) + '">Pre-2027 Handbook</option></select></div>' +
-      (cohort === 'pre2027' && (!ctx.custom || ctx.plan.byBook) ? '<label class="began"><span>Started</span><span class="select-wrap"><select id="sel-began" aria-label="Year you started" title="The year you started your degree">' + PAST_STARTS.map(function (y) { return '<option value="' + y + '"' + (y === planStart() ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></span></label>' : '');
-    $('#dock').innerHTML =
-      '<div class="field"><label for="sel-degree">Degree</label>' + degSelect + '</div>' +
-      '<div class="field">' + (isCustom() ? '<label for="custom-name">Degree name</label>' : deg.fixedStructure ? '<span class="field-label">Major / minor</span>' : '<label for="sel-major">Major / minor</label>') + majorField + '</div>' +
-      '<div class="field"><label for="sel-campus">Campus highlight</label>' + campusSelect + '</div>' +
-      '<div class="field field-cohort"><label for="sel-cohort">Handbook</label>' + handbook + '</div>' +
-      '<div class="field"><span class="field-label">Load</span>' + load + '</div>' + progress + '<ul class="track track-inline" id="dock-track" aria-label="Degree requirements at a glance"></ul>';
+    $('#progress-box').innerHTML = '<div class="progress-num" id="progress-num"><span class="num">' + done + '</span> / ' + total + ' <small>CP</small></div>' +
+      '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '" aria-label="Credit points completed"><span style="width:' + progressPct(ctx) + '%"></span></div>' +
+      '<div class="progress-meta" id="progress-meta">' + progressMeta(ctx) + '</div>';
   }
 
   // How much of the degree is settled: credit points completed, or planned with a subject chosen, in a session it runs
@@ -2089,29 +2081,43 @@
     renderMoving();
     toast('Moved ' + moved.slice(0, 4).join(', ') + (moved.length > 4 ? ' and ' + (moved.length - 4) + ' more' : '') + '.' + (stuck.length ? ' No room was found for ' + stuck.join(', ') + '.' : '') + ' Check prerequisites still fall in order.', { action: 'undo', label: 'Undo' });
   }
-  function renderAdvisory(ctx) {
+  // What the checks found, in a few words each, and how many there are. Choices still open are counted apart, as they are
+  // the student's to make rather than something wrong.
+  function checkSummary(ctx) {
     const r = ctx.risks;
-    const sev = r.advisor.length || r.dupes.length || (ctx.custom && r.notOffered.length) ? 'adv-crit'
-      : (r.tbc.length || r.campus.length || r.notOffered.length || r.overload.length || r.cpShort || r.cpOver || r.summer.length || r.pending.length) ? 'adv-warn' : 'adv-ok';
     const parts = [];
+    let n = 0;
+    const add = function (count, html) { if (!count) return; n += count; parts.push(html); };
     if (ctx.custom) parts.push('<b>' + ctx.placedCP + ' / ' + ctx.plan.cp + '</b> CP placed');
-    if (r.advisor.length) parts.push('<b>' + plural(r.advisor.length, 'prerequisite note') + '</b>');
-    if (r.dupes.length) parts.push('<b>' + r.dupes.length + '</b> listed twice');
-    if (ctx.custom && r.notOffered.length) parts.push('<b>' + r.notOffered.length + '</b> not offered in the planned session');
-    if (r.overload.length) parts.push('<b>' + r.overload.length + '</b> ' + (r.overload.length === 1 ? 'session' : 'sessions') + ' over its load');
-    if (r.tbc.length) parts.push('<b>' + r.tbc.length + '</b> ' + (r.tbc.length === 1 ? 'subject has' : 'subjects have') + ' 2027 sessions TBC');
+    add(r.advisor.length, '<b>' + plural(r.advisor.length, 'prerequisite note') + '</b>');
+    add(r.dupes.length, '<b>' + r.dupes.length + '</b> listed twice');
+    add(r.notOffered.length, '<b>' + r.notOffered.length + '</b> not offered in the planned session');
+    add(r.overload.length, '<b>' + r.overload.length + '</b> ' + (r.overload.length === 1 ? 'session' : 'sessions') + ' over its load');
+    add(r.tbc.length, '<b>' + r.tbc.length + '</b> ' + (r.tbc.length === 1 ? 'subject has' : 'subjects have') + ' 2027 sessions TBC');
+    if (state.campus) add(r.campus.length, '<b>' + r.campus.length + '</b> not at ' + esc(META.campuses[state.campus]) + ' or online');
+    add(r.summer.length, '<b>' + r.summer.length + '</b> in Summer to check');
+    if (r.cpShort || r.cpOver) n++;
     if (r.pending.length) parts.push('<b>' + r.pending.length + '</b> ' + (ctx.custom ? (r.pending.length === 1 ? 'open slot' : 'open slots') : (r.pending.length === 1 ? 'choice' : 'choices') + ' still open'));
-    if (state.campus && r.campus.length) parts.push('<b>' + r.campus.length + '</b> not at ' + esc(META.campuses[state.campus]) + ' or online');
-    if (r.summer.length) parts.push('<b>' + r.summer.length + '</b> in Summer to check');
     if (r.y2026.length) parts.push(r.y2026.length + ' using 2026 session data');
     if (!parts.length) parts.push('Nothing flagged for this selection');
-
+    const sev = r.advisor.length || r.dupes.length || (ctx.custom && r.notOffered.length) ? 'adv-crit' : n || r.pending.length ? 'adv-warn' : 'adv-ok';
+    return { n: n, open: r.pending.length, parts: parts, sev: sev, title: n ? plural(n, 'thing') + ' to check' : 'Nothing to check' };
+  }
+  function renderAdvisory(ctx) {
+    const r = ctx.risks;
+    const sum = checkSummary(ctx);
     const ready = planReadiness(ctx);
     const fixes = fixable(ctx);
+    const badge = $('#checks-n');
+    badge.hidden = !sum.n;
+    badge.textContent = sum.n || '';
+    const readyTip = ready.settled + ' of ' + ready.total + ' CP is completed, or planned with a subject chosen in a session it runs in';
+    setHTML($('#checkline'), '<h2 class="desk-h' + (sum.n ? ' ' + sum.sev : '') + '">' + sum.title + '</h2><p class="desk-t"><span class="adv-ready" title="' + readyTip + '"><b>' + ready.pct + '%</b> ready</span>' + (sum.open ? ' · ' + plural(sum.open, ctx.custom ? 'open slot' : 'choice') + (ctx.custom ? '' : ' to make') : '') + '</p>' +
+      '<div class="desk-do"><button type="button" class="tbtn tbtn-outline" data-action="page" data-page="checks">See the checks</button></div>');
+
     const secs = [];
-    let secNo = 0;
-    const idx = function () { return String(++secNo).padStart(2, '0') + '→'; };
     const jump = function (s, label) { return '<button type="button" class="linkish" data-action="jump" data-slot="' + s.id + '">' + esc(label || s.code) + '</button>'; };
+    const sec = function (id, title, body) { secs.push('<section class="adv-sec"' + (id ? ' id="' + id + '"' : '') + '><h3>' + title + '</h3><div>' + body + '</div></section>'); };
     if (ctx.custom) {
       const cpl = [];
       cpl.push('<p><b>Placed ' + ctx.placedCP + ' of ' + ctx.plan.cp + ' CP.</b> ' + (r.pending.length ? plural(r.pending.length, 'open slot') + ' still to fill: ' + r.pending.map(function (s) { return jump(s, where(s)); }).join(', ') + '.' : 'Every slot has a subject.') + '</p>');
@@ -2121,96 +2127,88 @@
       if (r.dupes.length) cpl.push('<p><b>Listed more than once:</b> ' + r.dupes.map(function (d) { return esc(d.code) + ' (' + d.slots.map(function (s) { return jump(s, where(s)); }).join(', ') + ')'; }).join('; ') + '. A subject counts towards your degree only once.</p>');
       if (r.notOffered.length) cpl.push('<p><b>Not offered in the planned session:</b> ' + r.notOffered.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join('; ') + '. Move it to a session it runs in, or choose another subject.</p>');
       if (r.replaced.length) cpl.push('<p><b>Changed from the template:</b> ' + r.replaced.map(function (s) { return esc(s.replaced.code) + ' → ' + (s.pending ? 'open slot' : jump(s)) + ' (' + where(s) + ')'; }).join('; ') + '. Check the degree\'s rules still allow it.</p>');
-      secs.push('<section class="adv-sec" id="risk-cp"><h3><span class="idx">' + idx() + '</span>Credit points &amp; load</h3>' + cpl.join('') + '</section>');
+      sec('risk-cp', 'Credit points and load', cpl.join(''));
     }
-    secs.push('<section class="adv-sec" id="risk-advisor"><h3><span class="idx">' + idx() + '</span>Prerequisite notes</h3>' + (r.advisor.length ? '<ul>' + r.advisor.map(function (a) {
+    sec('risk-advisor', 'Prerequisite notes', r.advisor.length ? '<ul>' + r.advisor.map(function (a) {
       const kind = (a.note.majorKind || '').replace('Testamur ', '').toLowerCase();
       const scope = a.applies
         ? '<span class="note-scope">' + (a.note.major ? 'Applies to your ' + esc(kind) : 'Applies to this degree') + '</span>'
         : a.note.deg
           ? '<span class="note-scope related">From the ' + esc(a.note.deg) + ' guide' + (a.note.major ? ' (' + esc(a.note.major) + ' ' + esc(kind) + ')' : '') + '</span>'
           : '<span class="note-scope related">Flagged for the ' + esc(a.note.major) + ' ' + esc(kind) + '; ' + esc(a.note.subject) + ' is also in your pathway</span>';
-      return '<li>' + scope + (a.flagSlot ? '<button type="button" class="where" data-action="jump" data-slot="' + a.flagSlot.id + '">' + where(a.flagSlot) + '</button>' : '<span class="where">Not in your plan</span>') +
-        esc(a.note.text) + (a.hint ? '<span class="hint">' + (a.resolvedByChoice ? '<b>Your choice helps:</b> ' : '<b>From your plan:</b> ') + esc(a.hint) + '</span>' : '') + '</li>';
-    }).join('') + '</ul>' : '<p>The workbook flags no prerequisite gaps for this selection.</p>') + '</section>');
+      return '<li>' + (a.flagSlot ? '<button type="button" class="where" data-action="jump" data-slot="' + a.flagSlot.id + '">' + where(a.flagSlot) + '</button>' : '<span class="where">Not in your plan</span>') + scope +
+        '<p>' + esc(a.note.text) + '</p>' + (a.hint ? '<span class="hint">' + (a.resolvedByChoice ? '<b>Your choice helps:</b> ' : '<b>From your plan:</b> ') + esc(a.hint) + '</span>' : '') + '</li>';
+    }).join('') + '</ul>' : '<p>The workbook flags no prerequisite gaps for this selection.</p>');
     if (r.tbc.length) {
-      secs.push('<section class="adv-sec" id="risk-tbc"><h3><span class="idx">' + idx() + '</span>2027 sessions TBC</h3>' +
-        '<p>WSLSA placed these subjects in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook →</a> closer to enrolment.</p>' +
+      sec('risk-tbc', '2027 sessions TBC',
+        '<p>WSLSA placed these subjects in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
         '<div class="chiplist">' + r.tbc.map(function (s) {
           return '<button type="button" class="chipbtn" data-action="jump" data-slot="' + s.id + '"><code>' + esc(s.code) + '</code>' + esc(s.title) + ' <span>' + where(s) + (s.chosen ? ' · your choice' : '') + '</span></button>';
-        }).join('') + '</div></section>');
+        }).join('') + '</div>');
     }
     const checks = [];
     if (r.summer.length) checks.push('<p><b>Summer subjects:</b> ' + r.summer.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join(', ') + '. The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a>.</p>');
-    if (state.campus && r.campus.length) checks.push('<p><b>Not at ' + esc(META.campuses[state.campus]) + ' or online:</b> ' + r.campus.map(function (s) { return '<button type="button" class="linkish" data-action="jump" data-slot="' + s.id + '">' + esc(s.code) + '</button> (' + s.offer.codes.join(' ') + ', ' + where(s) + ')'; }).join('; ') + '.</p>');
+    if (state.campus && r.campus.length) checks.push('<p><b>Not at ' + esc(META.campuses[state.campus]) + ' or online:</b> ' + r.campus.map(function (s) { return jump(s) + ' (' + s.offer.codes.join(' ') + ', ' + where(s) + ')'; }).join('; ') + '.</p>');
     if (state.campus && r.onlineOnly.length) checks.push('<p><b>Online only for you:</b> ' + r.onlineOnly.map(function (s) { return esc(s.code); }).join(', ') + '.</p>');
     if (r.y2026.length) checks.push('<p><b>2026 session data shown:</b> ' + r.y2026.map(function (s) { return esc(s.code) + ' ' + esc(s.title) + ' (' + where(s) + ')'; }).join('; ') + '.</p>');
-    if (r.notOffered.length && !ctx.custom) checks.push('<p><b>Not offered in the planned session:</b> ' + r.notOffered.map(function (s) { return esc(s.code) + ' (' + where(s) + ')'; }).join('; ') + '.</p>');
-    if (r.unlisted.length) checks.push('<p><b>Check sessions in the Handbook:</b> ' + r.unlisted.map(function (s) { return '<button type="button" class="linkish" data-action="jump" data-slot="' + s.id + '">' + esc(s.code) + '</button> (' + where(s) + ')'; }).join(', ') + '. ' + (ctx.custom ? 'These come from the WSU subject list or were typed in by hand, so there is no session or campus data: confirm they run in the session shown.' : 'The WSU subject list has no session or campus data, so confirm these electives run in the session shown.') + '</p>');
-    if (r.pending.length && !ctx.custom) checks.push('<p><b>Still to choose:</b> ' + r.pending.map(function (s) { return '<button type="button" class="linkish" data-action="jump" data-slot="' + s.id + '">' + where(s) + '</button>'; }).join(', ') + '.</p>');
-    if (checks.length) secs.push('<section class="adv-sec"><h3><span class="idx">' + idx() + '</span>' + (ctx.custom ? 'Campus &amp; session checks' : 'Campus &amp; choice checks') + '</h3>' + checks.join('') + '</section>');
+    if (r.notOffered.length && !ctx.custom) checks.push('<p><b>Not offered in the planned session:</b> ' + r.notOffered.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join('; ') + '.</p>');
+    if (r.unlisted.length) checks.push('<p><b>Check sessions in the Handbook:</b> ' + r.unlisted.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join(', ') + '. ' + (ctx.custom ? 'These come from the WSU subject list or were typed in by hand, so there is no session or campus data: confirm they run in the session shown.' : 'The WSU subject list has no session or campus data, so confirm these electives run in the session shown.') + '</p>');
+    if (r.pending.length && !ctx.custom) checks.push('<p><b>Still to choose:</b> ' + r.pending.map(function (s) { return jump(s, where(s)); }).join(', ') + '.</p>');
+    if (checks.length) sec('', ctx.custom ? 'Campus and session checks' : 'Campus and choice checks', checks.join(''));
 
-    setHTML($('#advisory'), '<h2 class="sr-only">Pathway advisory</h2><details class="advisory ' + sev + '" id="advisory-box"' + (ui.advisoryOpen ? ' open' : '') + '>' +
-      '<summary>' + (sev === 'adv-ok' ? OK_ICON : ALERT_ICON) + '<span class="adv-label">Pathway Advisory</span><span class="adv-counts">' + parts.join(' · ') + '</span>' +
-      '<span class="adv-ready" style="--p:' + ready.pct + '" title="' + ready.settled + ' of ' + ready.total + ' CP is completed, or planned with a subject chosen in a session it runs in"><i aria-hidden="true"></i><b>' + ready.pct + '%</b> ready</span>' +
-      '<span class="adv-cta">View details</span></summary>' +
-      '<div class="adv-body">' + (fixes.length ? '<div class="adv-fix"><div><b>' + plural(fixes.length, 'subject') + ' can be moved for you.</b> ' + fixes.slice(0, 6).map(function (x) { return esc(x.s.pending ? 'An open slot' : x.s.code) + ' (' + esc(x.why) + ')'; }).join(', ') + (fixes.length > 6 ? ' and more' : '') + '. Each goes to the nearest session it runs in that has room.</div>' +
-        '<button type="button" class="tbtn tbtn-primary" data-action="plan-fix">Fix ' + (fixes.length === 1 ? 'it' : 'these') + ' for me</button></div>' : '') + secs.join('') + '</div></details>');
+    setHTML($('#advisory'), '<div class="advisory ' + sum.sev + '" id="advisory-box"><div class="sheet-head"><div><h2 id="checks-heading" tabindex="-1">' + sum.title + '</h2><p class="adv-counts">' + sum.parts.join(' · ') + '</p></div>' +
+      '<div class="ready" style="--p:' + ready.pct + '" title="' + readyTip + '"><i aria-hidden="true"></i><span class="adv-ready"><b>' + ready.pct + '%</b> ready</span></div></div>' +
+      (fixes.length ? '<div class="adv-fix"><div><b>' + plural(fixes.length, 'subject') + ' can be moved for you.</b> ' + fixes.slice(0, 6).map(function (x) { return esc(x.s.pending ? 'An open slot' : x.s.code) + ' (' + esc(x.why) + ')'; }).join(', ') + (fixes.length > 6 ? ' and more' : '') + '. Each goes to the nearest session it runs in that has room.</div>' +
+        '<button type="button" class="tbtn tbtn-primary" data-action="plan-fix">Fix ' + (fixes.length === 1 ? 'it' : 'these') + ' for me</button></div>' : '') +
+      '<div class="adv-body">' + secs.join('') + '</div></div>');
   }
 
   // The next session with subjects still to do, with its codes ready to copy for enrolment.
   function renderNext(ctx) {
     const next = nextSession(ctx);
-    const side = function (codes) {
-      const lines = next ? next.slots.filter(function (s) { return !s.done && !s.pending; }).map(function (s) { return s.code + ' ' + s.title; }).join('\n') : '';
-      const main = (codes.length ? '<button type="button" class="tbtn tbtn-primary" data-action="copy-codes" data-codes="' + esc(codes.join(', ')) + '" data-copy="' + esc(lines) + '" title="Copy the codes and titles, ready for WSU MySR or Allocate+">Copy Codes</button>' : '') +
-        (next ? '<button type="button" class="tbtn tbtn-outline" data-action="ics" title="Save a calendar reminder for this session with your planned subjects and campuses">Export .ics</button>' : '');
-      return '<div class="next-side">' + (main ? '<div class="next-actions">' + main + '</div>' : '') +
-        '<div class="next-alt"><span class="next-alt-l">Already studying?</span>' +
+    const past = pastOpen(ctx);
+    const card = function (title, sub, actions, chips) {
+      setHTML($('#next'), '<div class="next-card"><div class="next-main"><h2 class="desk-h">' + title + '</h2><p class="desk-t">' + sub + '</p>' + (actions ? '<div class="desk-do next-actions">' + actions + '</div>' : '') + (chips || '') + '</div>' +
+        '<div class="next-alt"><h2 class="desk-h">Already studying?</h2><p class="desk-t">Rebuild your plan from your Degree Works audit or results.</p><div class="desk-do">' +
         '<button type="button" class="tbtn tbtn-outline" data-action="progress-open" title="Rebuild your plan from your Degree Works audit or Subject Results PDF, with your past years in it">Import my progress</button>' +
-        '<button type="button" class="text-btn" data-action="import-open" title="Paste your academic record or results to tick off the subjects you have passed">Tick off from my results</button></div></div>';
+        '<button type="button" class="text-btn" data-action="import-open" title="Paste your academic record or results to tick off the subjects you have passed">Tick off from my results</button>' +
+        (past.length ? '<button type="button" class="text-btn" data-action="past-done" title="Tick every subject planned before your next session. You can untick any you have not passed">Tick all ' + plural(past.length, 'past subject') + '</button>' : '') + '</div></div></div>');
     };
     if (!next) {
       const g = ctx.custom ? ctx.guide : null;
       const at = g ? { y: Math.floor(g.firstK / 3) + 1, s: PLAN_SESSIONS[g.firstK % 3] } : null;
-      setHTML($('#next'), '<div class="next-card"><div class="next-head"><p class="kicker">Next to enrol</p><h2>' +
-        (at ? sessionLabel(at.y, at.s) + ' <small>Year ' + at.y + ' · nothing planned yet</small>' : ctx.slots.length ? (ctx.deg.cp && ctx.doneCP >= ctx.deg.cp ? '<span class="next-grad">🎓 Degree Complete · All ' + ctx.deg.cp + ' CP Mapped &amp; Completed!</span>' : 'Every subject in your plan is ticked off') : 'Your plan has no subjects yet') + '</h2>' +
-        (at ? '<p class="next-sub">Add subjects from the <button type="button" class="linkish" data-action="guide-open">Suggested Remaining Guide</button>, or drag them onto a session.</p>' : '') + '</div>' + side([]) + '</div>');
+      card(at ? sessionLabel(at.y, at.s) : ctx.slots.length ? (ctx.deg.cp && ctx.doneCP >= ctx.deg.cp ? '<span class="next-grad">Degree complete: all ' + ctx.deg.cp + ' CP mapped and completed</span>' : 'Every subject in your plan is ticked off') : 'Your plan has no subjects yet',
+        at ? 'Next to enrol · Year ' + at.y + ' · nothing planned yet. Add subjects from the <button type="button" class="linkish" data-action="guide-open">Suggested Remaining Guide</button>, or drag them onto a session.' : 'Next to enrol', '');
       return;
     }
     const todo = next.slots.filter(function (s) { return !s.done; });
     const codes = todo.filter(function (s) { return !s.pending; }).map(function (s) { return s.code; });
+    const lines = todo.filter(function (s) { return !s.pending; }).map(function (s) { return s.code + ' ' + s.title; }).join('\n');
     const choices = todo.filter(function (s) { return s.pending; }).length;
-    const started = ctx.slots.some(function (s) { return s.done; });
+    const started = ctxBegun(ctx) > 0 || ctx.slots.some(function (s) { return s.done; });
     // when these cards are the first thing below, they do not need listing here as well
     const years = timeline(ctx, state.load);
     const folded = foldedYears(ctx, years);
     const listed = years.some(function (y) { return y.year < next.year && !folded[y.year]; });
-    setHTML($('#next'), '<div class="next-card"><div class="next-head">' +
-      '<p class="kicker">' + (started ? 'Next to enrol' : 'Your first session') + '</p>' +
-      '<h2>' + sessionLabel(next.year, next.session) + ' <small>Year ' + next.year + (state.load === 'PT' ? ' · part-time' : '') + '</small>' + (choices ? ' <small class="next-note">· ' + plural(choices, 'choice') + '</small>' : '') + '</h2></div>' +
-      side(codes) +
-      (!listed ? '' : '<div class="chiplist next-chips">' + todo.map(function (s) {
-        return '<button type="button" class="chipbtn' + (s.pending ? ' is-open' : '') + '" data-action="jump" data-slot="' + s.id + '" title="' + esc((s.pending ? '' : s.code + ' ') + s.title) + ', ' + s.cp + ' CP" aria-label="' + esc((s.pending ? 'Choose: ' : s.code + ' ') + s.title) + ', ' + s.cp + ' CP"><code>' + esc(s.pending ? 'Choose' : s.code) + '</code><span class="cb-t">' + esc(s.title) + '</span></button>';
-      }).join('') + '</div>') + '</div>');
+    card(sessionLabel(next.year, next.session),
+      (started ? 'Next to enrol' : 'Your first session') + ' · Year ' + next.year + (state.load === 'PT' ? ' · part-time' : '') + (choices ? ' · <span class="next-note">' + plural(choices, 'choice') + ' to make</span>' : ''),
+      (codes.length ? '<button type="button" class="tbtn tbtn-primary" data-action="copy-codes" data-codes="' + esc(codes.join(', ')) + '" data-copy="' + esc(lines) + '" title="Copy the codes and titles, ready for WSU MySR or Allocate+">Copy codes</button>' : '') +
+        '<button type="button" class="tbtn tbtn-outline" data-action="ics" title="Save a calendar reminder for this session with your planned subjects and campuses">Export .ics</button>',
+      !listed ? '' : '<div class="chiplist next-chips">' + todo.map(function (s) {
+        return '<button type="button" class="chipbtn' + (s.pending ? ' is-open' : '') + '" data-action="jump" data-slot="' + s.id + '" title="' + esc((s.pending ? '' : s.code + ' ') + s.title) + ', ' + s.cp + ' CP" aria-label="' + esc((s.pending ? 'Choose: ' : s.code + ' ') + s.title) + ', ' + s.cp + ' CP"><code>' + esc(s.pending ? 'Choose' : s.code) + '</code></button>';
+      }).join('') + '</div>');
   }
 
   function renderLegend(ctx) {
-    const types = [['law', 'Law core', '--crimson'], ['nonlaw', 'Non-law core', '--slate'], ['major', 'Major / minor', '--teal']];
-    const swatches = function (slotLabel) {
-      return types.map(function (t) {
-        return '<span class="lg-sw"><i style="--k:var(' + t[2] + ')"></i>' + t[1] + '</span>';
-      }).join('') + '<span class="lg-sw slot"><i></i>' + slotLabel + '</span>';
-    };
-    setHTML($('#legend'), '<details class="legend-box" id="legend-box"' + (ui.legendOpen ? ' open' : '') + '><summary>' +
-      '<span class="lg-group lg-inline" aria-hidden="true">' + swatches(ctx.custom ? 'Open or changed' : 'Your choice') + '</span>' +
-      '<span class="lg-cta">Key<span class="wide-only"> and campus codes</span></span></summary><div class="lg-body">' +
-      '<div class="lg-group"><span class="lg-title">Unit type</span>' + swatches(ctx.custom ? 'Open slot, your choice or a change' : 'Your choice (LLB Alternate, choice, elective)') + '</div>' +
+    const types = [['law', 'Law core'], ['nonlaw', 'Non-law core'], ['major', 'Major or minor']];
+    setHTML($('#legend'), '<details class="legend-box" id="legend-box"' + (ui.legendOpen ? ' open' : '') + '><summary><span class="lg-cta">Key<span class="wide-only"> and campus codes</span></span></summary><div class="lg-body">' +
+      '<div class="lg-group"><span class="lg-title">Subjects</span>' + types.map(function (t) { return '<span class="lg-sw k-' + t[0] + '"><i></i>' + t[1] + '</span>'; }).join('') +
+      '<span class="lg-sw k-slot slot"><i></i>' + (ctx.custom ? 'Open slot, your choice or a change' : 'Your choice (LLB Alternate, choice, elective)') + '</span></div>' +
       '<div class="lg-group"><span class="lg-title">Campus</span>' + Object.keys(META.campuses).map(function (c) {
         return '<span class="lg-camp">' + pill(c, { focus: true }) + esc(META.campuses[c].replace(' (Kingswood)', '')) + '</span>';
       }).join('') + '<span class="lg-camp">' + pill('TBC', { focus: true }) + 'Not yet published</span>' +
       (state.campus ? '<button type="button" class="linkish small" data-action="campus-clear">Clear highlight</button>' : '') + '</div>' +
-      '<p class="lg-tip"><span class="lg-title">Chain</span> Hover a subject, or press its Chain button, to see what it depends on and unlocks.</p>' +
+      '<p class="lg-tip"><span class="lg-title">Chain</span> Hover a subject, or press Chain in its tools, to see what it depends on and unlocks.</p>' +
       '<p class="lg-tip kbd-only"><span class="lg-title">Keys</span> <kbd>/</kbd> or <kbd>' + MOD_KEY + '+K</kbd> filter your plan · <kbd>' + UNDO_KEYS + '</kbd> undo · <kbd>' + REDO_KEYS + '</kbd> redo · <kbd>Esc</kbd> clear the filter or close a window</p>' +
       '</div></details>');
   }
@@ -2337,18 +2335,20 @@
     if (!pt) out.push(tool('cremove', '<span class="tl">Remove </span>×', 'Remove ' + name + ' from your plan', 'rm-btn', ' aria-label="Remove ' + esc(name) + ' from your plan"'));
     return out.join('');
   }
+  // the line under a subject's title: what it counts as, its credit points and anything worth knowing about it
+  function slotMeta(s, ctx) { return '<span class="cat">' + esc(s.typeLabel) + '</span><span class="cp-badge">' + s.cp + ' CP</span>' + slotFlags(s, ctx); }
   function slotHTML(s, ctx) {
     const kc = kindClass(s);
     const cls = ['subj', kc];
     if (kc === 'k-slot') cls.push(s.pending ? 'is-pending' : 'is-chosen');
     if (s.done) cls.push('is-done');
-    // a card's tools stay folded away until its ••• button is pressed, one card at a time
-    if (ui.openCard === s.id) cls.push('is-open');
-    const offCampus = state.campus && ctx.risks.campus.indexOf(s) >= 0;
-    if (offCampus) cls.push('offcampus');
+    // a subject's tools stay folded away until its button is pressed, one subject at a time
+    const open = ui.openCard === s.id;
+    if (open) cls.push('is-open');
+    if (state.campus && ctx.risks.campus.indexOf(s) >= 0) cls.push('offcampus');
     let body = '';
     if (s.kind === 'inline' && s.raw.options.length > 1) {
-      body += '<div class="inline-opts" role="group" aria-label="Choose one">' + s.raw.options.map(function (o) {
+      body = '<div class="inline-opts" role="group" aria-label="Choose one">' + s.raw.options.map(function (o) {
         const sel = s.code === o.code && !s.pending;
         const clash = !sel && usedElsewhere(ctx, o.code, s.id);
         const off = offerFor(ctx.deg, o.code, s.session);
@@ -2358,20 +2358,23 @@
       }).join('') + '</div>';
     }
     // an open slot's one call to action; what the slot takes is in its title, and in full when the pointer rests on the button
+    let choose = '';
     if (s.pending && (s.kind === 'llb' || s.kind === 'pool' || s.kind === 'elective')) {
-      body += '<div class="subj-actions"><button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + (s.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : 'Choose a subject for this slot') + '">+ ' + selectLabel(s) + ' →</button></div>';
+      choose = '<button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + (s.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : 'Choose a subject for this slot') + '">' + selectLabel(s) + '</button>';
     } else if (s.pending && s.kind === 'cslot') {
       const tip = s.session === 'Summer' ? 'Choose a subject, or bring one forward from later in your plan' : s.raw.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : s.raw.kind === 'inline' ? 'Template options: ' + s.raw.options.map(function (o) { return o.code + ' ' + o.title; }).join(' or ') : 'Choose a subject for this slot';
-      body += '<div class="subj-actions"><button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + esc(tip) + '">+ ' + (s.raw.kind === 'llb' ? 'Select LLB Alternate' : 'Choose subject') + ' →</button></div>';
+      choose = '<button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + esc(tip) + '">' + (s.raw.kind === 'llb' ? 'Select LLB Alternate' : 'Choose subject') + '</button>';
     }
     const tools = slotTools(s, ctx);
     const codeTxt = s.pending ? (s.kind === 'cslot' ? s.pendingCode : s.kind === 'llb' ? 'LLB ALT' : s.kind === 'elective' ? (ownChoice(s.raw) ? s.raw.type.toUpperCase() : 'ELECTIVE') : 'CHOICE') : s.code;
-    const check = '<label class="tick" title="Mark complete"><input type="checkbox" data-action="done" data-slot="' + s.id + '"' + (s.done ? ' checked' : '') + ' aria-label="Mark ' + esc((s.pending ? '' : s.code + ' ') + s.title) + ' complete"><span class="tick-box" aria-hidden="true"></span></label>';
+    const name = s.pending ? 'this open slot' : s.code;
     return '<div class="' + cls.join(' ') + '" id="slot-' + s.id + '" data-slot="' + s.id + '"' + (state.load !== 'PT' ? ' draggable="true"' : '') + (s.vt ? ' style="--vt:' + s.vt + '"' : '') + '>' +
-      '<div class="subj-lead">' + check + '<span class="code-pill">' + esc(codeTxt) + '</span></div>' +
-      '<div class="subj-main"><div class="subj-title">' + esc(s.title) + '</div><div class="subj-meta"><span class="cat">' + esc(s.typeLabel) + '</span>' + slotFlags(s, ctx) + '</div>' + body + '</div>' +
-      '<div class="subj-side"><span class="pills">' + slotOffer(s, ctx) + '</span><span class="subj-end">' + (tools && !s.pending ? '<button type="button" class="subj-more" data-action="card-tools" data-slot="' + s.id + '" aria-expanded="' + (ui.openCard === s.id) + '" aria-controls="tools-' + s.id + '" aria-label="' + (ui.openCard === s.id ? 'Close the tools for ' : 'Edit ') + esc(s.code) + '" title="Change, move or remove"><span class="sm-t" aria-hidden="true">' + (ui.openCard === s.id ? 'Done ▴' : 'Edit ▾') + '</span></button>' : '') + '<span class="cp-badge">' + s.cp + ' CP</span></span></div>' +
-      '<div class="subj-edit" id="tools-' + s.id + '" role="group" aria-label="Tools for ' + esc(s.pending ? 'this open slot' : s.code) + '">' + tools + '</div></div>';
+      '<label class="tick" title="Mark complete"><input type="checkbox" data-action="done" data-slot="' + s.id + '"' + (s.done ? ' checked' : '') + ' aria-label="Mark ' + esc((s.pending ? '' : s.code + ' ') + s.title) + ' complete"><span class="tick-box" aria-hidden="true"></span></label>' +
+      '<span class="code-pill">' + esc(codeTxt) + '</span>' +
+      '<div class="subj-main"><div class="subj-title">' + esc(s.title) + '</div><div class="subj-meta">' + slotMeta(s, ctx) + '</div>' + body + '</div>' +
+      '<div class="subj-side">' + (choose || '<span class="pills">' + slotOffer(s, ctx) + '</span>') + '</div>' +
+      (tools ? '<button type="button" class="subj-more" data-action="card-tools" data-slot="' + s.id + '" aria-expanded="' + open + '" aria-controls="tools-' + s.id + '" aria-label="' + (open ? 'Close the tools for ' : 'Edit ') + esc(name) + '" title="Change, move or remove"><span aria-hidden="true"></span></button>' : '') +
+      '<div class="subj-edit" id="tools-' + s.id + '" role="group" aria-label="Tools for ' + esc(name) + '">' + tools + '</div></div>';
   }
 
   // Move to ▾ on a card: any session of the plan, or a new year, each with the credit points it holds and whether the
@@ -2450,9 +2453,9 @@
   function addSlotTool(ctx, y, sess) {
     const kinds = slotKinds(ctx);
     const at = ' data-y="' + y + '" data-s="' + sess + '"';
-    if (!kinds.length) return '<button type="button" class="mark-all add-slot" data-action="cadd"' + at + '>+ Add slot</button>';
+    if (!kinds.length) return '<button type="button" class="text-btn add-slot" data-action="cadd"' + at + '>+ Add slot</button>';
     const id = 'add-' + y + '-' + sess;
-    return '<div class="pop add-pop"><button type="button" class="mark-all add-slot" data-action="pop-toggle" aria-expanded="false" aria-controls="' + id + '" aria-label="Add a slot to Year ' + y + ' ' + sess + '">+ Add slot</button><div class="pop-menu add-menu" id="' + id + '" hidden>' +
+    return '<div class="pop add-pop"><button type="button" class="text-btn add-slot" data-action="pop-toggle" aria-expanded="false" aria-controls="' + id + '" aria-label="+ Add slot to Year ' + y + ' ' + sess + '">+ Add slot</button><div class="pop-menu add-menu" id="' + id + '" hidden>' +
       '<button type="button" class="tbtn pop-item" data-action="cadd"' + at + '>Subject slot (any WSU subject)</button>' +
       kinds.map(function (k) { return '<button type="button" class="tbtn pop-item" data-action="cadd"' + at + ' data-o="' + k.o + '">' + esc(k.label) + '</button>'; }).join('') + '</div></div>';
   }
@@ -2517,6 +2520,14 @@
 
   // ---- degree map: every session of the plan at a glance, one press from any of them
   const SESSION_SHORT = { Autumn: 'Aut', Spring: 'Spr', Summer: 'Sum' };
+  // Each subject is a book lying flat, in a stack for its session, so its code reads across as text does: its colour is
+  // what it counts as, its length the level it is taught at and its thickness its credit points. A planned one is an
+  // outline that fills in once it is completed, and an open slot is a gap in the stack.
+  function bookHTML(s) {
+    const level = Math.min(4, Math.max(1, +(/ (\d)/.exec(s.code || '') || [0, 2])[1] || 1));
+    const look = s.done ? ' on' : s.pending ? ' open' : '';
+    return '<i class="bk ' + kindClass(s) + look + '" data-action="jump" data-slot="' + s.id + '" style="--cp:' + s.cp / 10 + ';--lv:' + level + '" title="' + esc((s.pending ? '' : s.code + ' ') + s.title + ', ' + s.cp + ' CP' + (s.done ? ', completed' : s.pending ? ', still to choose' : '')) + '"><span>' + esc(s.pending ? '' : s.code) + '</span></i>';
+  }
   function renderMap(ctx) {
     const box = $('#dmap');
     const years = timeline(ctx, state.load);
@@ -2524,33 +2535,35 @@
     const next = nextSession(ctx);
     const doneOf = function (list) { return list.filter(function (s) { return s.done; }).length; };
     const many = years.length > 6;
+    // what the guide suggests stands on the shelf too, as a faint outline
+    const ghosts = {};
+    if (ctx.custom && ctx.guide) ctx.guide.items.forEach(function (r) { const k = r.y + r.s; ghosts[k] = (ghosts[k] || '') + '<b class="bk ghost" style="--cp:' + r.cp / 10 + ';--lv:2" title="' + esc('Suggested: ' + (r.code ? r.code + ' ' : '') + r.label) + '"><span>' + esc(r.code || '') + '</span></b>'; });
     setHTML(box, '<ol class="dm-list' + (many ? ' dm-many' : '') + '">' + years.map(function (y) {
       const all = y.Autumn.concat(y.Spring, y.Summer);
-      const total = sumCP(all);
       const finished = all.length && doneOf(all) === all.length;
-      const sessions = y.Summer.length ? PLAN_SESSIONS : SESSIONS;
+      const sessions = y.Summer.length || ghosts[y.year + 'Summer'] ? PLAN_SESSIONS : SESSIONS;
       const yearLabel = 'Year ' + y.year + ', ' + calYear(y.year) + ': ' + doneOf(all) + ' of ' + plural(all.length, 'subject') + ' done';
-      return '<li class="dm-year' + (finished ? ' is-done' : '') + '" data-y="' + y.year + '">' +
-        '<button type="button" class="dm-y" data-action="map-jump" data-y="' + y.year + '" aria-label="' + yearLabel + '" title="' + yearLabel + '"><span class="dm-yl">' + (many ? 'Y' : 'Year ') + y.year + '</span><span class="dm-fill"><span style="width:' + (total ? Math.round(sumCP(all, true) / total * 100) : 0) + '%"></span></span></button>' +
+      const isNext = function (sess) { return !!next && next.year === y.year && next.session === sess; };
+      return '<li class="dm-year' + (finished ? ' is-done' : '') + '" data-y="' + y.year + '" style="--n:' + sessions.length + '">' +
+        '<div class="dm-books" aria-hidden="true">' + sessions.map(function (sess) {
+          return '<span class="dm-seg' + (isNext(sess) ? ' is-next' : '') + '" data-s="' + sess + '">' + sortSlots(y[sess]).map(bookHTML).join('') + (ghosts[y.year + sess] || '') + '</span>';
+        }).join('') + '</div>' +
+        '<div class="dm-edge"><button type="button" class="dm-y" data-action="map-jump" data-y="' + y.year + '" aria-label="' + yearLabel + '" title="' + yearLabel + '"><span class="dm-yl">' + (many ? 'Y' : 'Year ') + y.year + '</span> <small>' + calYear(y.year) + '</small></button>' +
         sessions.map(function (sess) {
-          const list = sortSlots(y[sess]);
-          const isNext = next && next.year === y.year && next.session === sess;
-          const label = sessionLabel(y.year, sess) + ', Year ' + y.year + ': ' + (list.length ? doneOf(list) + ' of ' + plural(list.length, 'subject') + ' done' : 'no subjects') + (isNext ? ', next to enrol' : '');
-          return '<button type="button" class="dm-s' + (isNext ? ' is-next' : '') + '" data-action="map-jump" data-y="' + y.year + '" data-s="' + sess + '" aria-label="' + label + '" title="' + label + '"><span class="dm-n">' + SESSION_SHORT[sess] + '</span><span class="dm-seg">' +
-            list.map(function (s) { return '<i data-slot="' + s.id + '"' + (s.done ? ' class="on"' : s.pending ? ' class="open"' : '') + '></i>'; }).join('') + '</span></button>';
-        }).join('') + '</li>';
+          const list = y[sess];
+          const label = sessionLabel(y.year, sess) + ', Year ' + y.year + ': ' + (list.length ? doneOf(list) + ' of ' + plural(list.length, 'subject') + ' done' : 'no subjects') + (isNext(sess) ? ', next to enrol' : '');
+          return '<button type="button" class="dm-s' + (isNext(sess) ? ' is-next' : '') + '" data-action="map-jump" data-y="' + y.year + '" data-s="' + sess + '" aria-label="' + label + '" title="' + label + '">' + SESSION_SHORT[sess] + '</button>';
+        }).join('') + '</div></li>';
     }).join('') + '</ol>');
     markHere();
   }
-  // the year on screen, marked in the map; a map too wide for the screen keeps that year in view
+  // the year on screen, marked on the shelf's edge
   function markHere() {
-    const box = $('#dmap');
-    box.querySelectorAll('.dm-year').forEach(function (li) {
+    $('#dmap').querySelectorAll('.dm-year').forEach(function (li) {
       const on = +li.dataset.y === ui.here;
       li.classList.toggle('is-here', on);
       const b = li.querySelector('.dm-y');
       if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
-      if (on && box.scrollWidth > box.clientWidth) box.scrollTo({ left: li.offsetLeft - (box.clientWidth - li.offsetWidth) / 2, behavior: scrollMode() });
     });
   }
   let yearSpy = null;
@@ -2587,44 +2600,42 @@
       const lists = { Autumn: sortSlots(y.Autumn), Spring: sortSlots(y.Spring), Summer: sortSlots(y.Summer) };
       const all = lists.Autumn.concat(lists.Spring, lists.Summer);
       const sessions = lists.Summer.length ? PLAN_SESSIONS : SESSIONS;
-      const R = roman(y.year);
-      const addSummer = !pt && !lists.Summer.length
-        ? '<button type="button" class="summer-add" data-action="summer-add" data-y="' + y.year + '" title="Add a Summer session after Spring in Year ' + y.year + '">+ Add Summer</button>'
-        : '';
-      const fold = !!folded[y.year];
-      html += '<article class="year' + (fold ? ' is-folded' : '') + '" id="year-' + y.year + '" aria-label="Year ' + y.year + '">' +
-        '<header class="year-bar" data-roman="' + R + '"><span class="year-seal" aria-hidden="true">' + R + '</span>' +
-        '<h2>Year ' + y.year + '<small>' + calYear(y.year) + (pt ? ' · part-time' : '') + '</small></h2>' + addSummer +
-        '<div class="year-cp"><b>' + sumCP(lists.Autumn) + ' CP</b> Autumn · <b>' + sumCP(lists.Spring) + ' CP</b> Spring' + (lists.Summer.length ? ' · <b>' + sumCP(lists.Summer) + ' CP</b> Summer' : '') + '<span class="done">' + sumCP(all, true) + ' / ' + sumCP(all) + ' CP completed</span></div>' +
-        '<button type="button" class="year-toggle" data-action="year-toggle" data-y="' + y.year + '" aria-expanded="' + !fold + '" aria-controls="year-' + y.year + '-body" aria-label="' + foldLabel(y.year, fold) + '" title="' + foldLabel(y.year, fold) + '"></button></header>' +
-        '<div class="sessions" id="year-' + y.year + '-body"' + (fold ? ' hidden' : '') + '>';
+      const n = y.year;
+      const fold = !!folded[n];
+      const past = yearBegun(ctx.custom ? ctx.plan : null, n);
+      const item = function (action, label, tip, cls) { return '<button type="button" class="tbtn pop-item' + (cls || '') + '" data-action="' + action + '" data-y="' + n + '" title="' + tip + '">' + label + '</button>'; };
+      html += '<article class="year' + (fold ? ' is-folded' : '') + '" id="year-' + n + '" aria-label="Year ' + n + '">' +
+        '<header class="year-bar" data-n="' + n + '"><h2>Year ' + n + ' <small>' + calYear(n) + (pt ? ' · part-time' : '') + '</small></h2>' +
+        '<div class="year-cp"><span class="done">' + sumCP(all, true) + ' / ' + sumCP(all) + ' CP completed</span></div>' +
+        '<div class="year-do">' + (edit && !lists.Summer.length ? '<button type="button" class="text-btn summer-add" data-action="summer-add" data-y="' + n + '" title="Add a Summer session after Spring in Year ' + n + '">+ Add Summer</button>' : '') +
+        (edit ? '<div class="pop year-pop"><button type="button" class="dots" data-action="pop-toggle" aria-expanded="false" aria-controls="yo-' + n + '" aria-label="Options for Year ' + n + '" title="Options for Year ' + n + '"><span aria-hidden="true"></span></button><div class="pop-menu year-menu" id="yo-' + n + '" hidden>' +
+          (past ? '' : item('year-insert', 'Insert an empty year before', 'For a year off, or room before this year: this year and the later ones move a year on')) +
+          item('year-clear', 'Clear unticked subjects', 'Take out every subject and slot in this year that is not ticked') +
+          item('year-delete', (past ? 'Empty Year ' : 'Delete Year ') + n, past ? 'Take every subject out of this year. It has begun, so the year stays and later years keep their dates' : 'Remove this year and its subjects, and bring the later years one year earlier', ' year-del') + '</div></div>' : '') +
+        '<button type="button" class="year-toggle" data-action="year-toggle" data-y="' + n + '" aria-expanded="' + !fold + '" aria-controls="year-' + n + '-body" aria-label="' + foldLabel(n, fold) + '" title="' + foldLabel(n, fold) + '"></button></div></header>' +
+        '<div class="sessions" id="year-' + n + '-body"' + (fold ? ' hidden' : '') + '>';
       sessions.forEach(function (sess) {
         const list = lists[sess];
         const allDone = list.length && list.every(function (s) { return s.done; });
-        const note = ctx.custom && ctx.plan.notes ? ctx.plan.notes[orderIdx(y.year, sess)] || '' : '';
-        html += '<section class="session' + (sess === 'Summer' ? ' session-summer' : '') + '" aria-label="Year ' + y.year + ' ' + sess + ' session" data-y="' + y.year + '" data-s="' + sess + '"><div class="session-head"><h3>' + sess + '<span>Session</span></h3><div class="session-tools"><span class="commute-slot">' + commutePill(list) + '</span><span class="load-slot">' + loadPill(list) + '</span>' +
-          (edit ? '<button type="button" class="mark-all note-btn" data-action="session-note" data-y="' + y.year + '" data-s="' + sess + '" title="Add your own note to this session, such as an exchange, a placement or work">' + (note ? 'Edit note' : '+ Note') + '</button>' + addSlotTool(ctx, y.year, sess) : '') +
-          (list.length ? '<button type="button" class="mark-all" data-action="session-done" data-ids="' + list.map(function (s) { return s.id; }).join(',') + '">' + (allDone ? 'Unmark all' : 'Mark all done') + '</button>' : '') +
-          sessionLoad(ctx, y.year, sess, sumCP(list), edit) + '</div></div>' + (note ? '<p class="session-note"><span class="sn-label">Note</span>' + esc(note) + '</p>' : '') + '<p class="session-clear"></p><div class="slots">' +
+        const note = ctx.custom && ctx.plan.notes ? ctx.plan.notes[orderIdx(n, sess)] || '' : '';
+        const at = ' data-y="' + n + '" data-s="' + sess + '"';
+        html += '<section class="session' + (sess === 'Summer' ? ' session-summer' : '') + '" aria-label="Year ' + n + ' ' + sess + ' session"' + at + '><div class="session-head"><h3>' + sess + ' <small>' + sessionLabel(n, sess).replace(sess + ' ', '') + '</small></h3><div class="session-tools"><span class="commute-slot">' + commutePill(list) + '</span><span class="load-slot">' + loadPill(list) + '</span>' +
+          (list.length ? '<button type="button" class="text-btn mark-all" data-action="session-done" data-ids="' + list.map(function (s) { return s.id; }).join(',') + '">' + (allDone ? 'Unmark all' : 'Mark all done') + '</button>' : '') +
+          sessionLoad(ctx, n, sess, sumCP(list), edit) + '</div></div>' + (note ? '<p class="session-note"><span class="sn-label">Note</span>' + esc(note) + '</p>' : '') + '<p class="session-clear"></p><div class="slots">' +
           (list.length ? list.map(function (s) { return slotHTML(s, ctx); }).join('') : '<div class="slot-empty">' + (sess === 'Autumn' && y === years[0] && lists.Spring.length ? 'Your plan starts in Spring, so nothing is planned here'
             : !ctx.custom ? 'No subjects scheduled this session'
             // a session that has already begun is not one to plan: it only shows what the record had in it
-            : orderIdx(y.year, sess) < begun ? 'Nothing recorded for this session. If you studied then, use + Add slot to put the subject in.'
-            : sessionCap(ctx.plan, orderIdx(y.year, sess)) === 0 ? '<b>Leave of Absence.</b> Nothing is planned for this session.'
-            : '<b>Empty session.</b> ' + (ctx.guide ? 'Drag or + Add subjects from the Suggested Remaining Guide, or use + Add slot.' : 'Drag a subject here, or use + Add slot.')) + '</div>') + '</div></section>';
+            : orderIdx(n, sess) < begun ? 'Nothing recorded for this session. If you studied then, use + Add slot to put the subject in.'
+            : sessionCap(ctx.plan, orderIdx(n, sess)) === 0 ? '<b>Leave of Absence.</b> Nothing is planned for this session.'
+            : '<b>Empty session.</b> ' + (ctx.guide ? 'Drag or + Add subjects from the Suggested Remaining Guide, or use + Add slot.' : 'Drag a subject here, or use + Add slot.')) + '</div>') + '</div>' +
+          (edit ? '<div class="session-foot">' + addSlotTool(ctx, n, sess) + '<button type="button" class="text-btn note-btn" data-action="session-note"' + at + ' title="Add your own note to this session, such as an exchange, a placement or work">' + (note ? 'Edit note' : '+ Note') + '</button></div>' : '') + '</section>';
       });
-      if (edit) {
-        html += '<div class="year-foot" role="group" aria-label="Options for Year ' + y.year + '"><span class="yf-label">Year ' + y.year + '</span>' +
-          (yearBegun(ctx.custom ? ctx.plan : null, y.year) ? '' : '<button type="button" class="text-btn" data-action="year-insert" data-y="' + y.year + '" title="For a year off, or room before this year: this year and the later ones move a year on">Insert an empty year before</button>') +
-          '<button type="button" class="text-btn" data-action="year-clear" data-y="' + y.year + '" title="Take out every subject and slot in this year that is not ticked">Clear unticked subjects</button>' +
-          '<button type="button" class="text-btn year-del" data-action="year-delete" data-y="' + y.year + '" title="' + (yearBegun(ctx.custom ? ctx.plan : null, y.year) ? 'Take every subject out of this year. It has begun, so the year stays and later years keep their dates' : 'Remove this year and its subjects, and bring the later years one year earlier') + '">' + (yearBegun(ctx.custom ? ctx.plan : null, y.year) ? 'Empty Year ' : 'Delete Year ') + y.year + ' ×</button></div>';
-      }
       html += '</div></article>';
     });
     if (ctx.custom && !ctx.edit && !ctx.slots.length && !years.length) html += '<div class="plan-empty"><b>Your plan has no slots yet.</b> Add a year, or use Edit setup to fill it to the credit points your degree needs.</div>';
     if (edit) {
       html += '<div class="grid-actions"><button type="button" class="tbtn tbtn-outline" data-action="cyear">+ Add a year</button>' +
-        '<span class="small muted">' + (ctx.custom ? ctx.placedCP + ' of ' + ctx.plan.cp + ' CP placed · slots total ' + ctx.totalCP + ' CP · open slots count towards the session load until you remove them' : 'Move, change, add or remove any subject: this pathway then keeps your edited copy here, and Reset to Default Sequence in Plan Tools puts the WSLSA order back.') + '</span></div>';
+        '<span class="small muted">' + (ctx.custom ? ctx.placedCP + ' of ' + ctx.plan.cp + ' CP placed · slots total ' + ctx.totalCP + ' CP · open slots count towards the session load until you remove them' : 'Move, change, add or remove any subject: this pathway then keeps your edited copy here, and Reset to default sequence in Plan tools puts the WSLSA order back.') + '</span></div>';
     }
     $('#grid').innerHTML = html;
   }
@@ -2636,18 +2647,8 @@
     return 'status-non';
   }
 
-  const TABS = [
-    ['structure', '01→', 'Program Structure & Credit Breakdown'],
-    ['admission', '02→', 'Admission, LPAB Accreditation & Exit Awards'],
-    ['catalogue', '03→', 'Full 2027 Subject & LLB Alternate Catalogue'],
-    ['pre2027', '04→', 'Pre-2027 Sequence'],
-  ];
-  const CUSTOM_TABS = [
-    ['structure', '01→', 'Your Plan & Credit Breakdown'],
-    ['admission', '02→', 'Admission, LPAB Accreditation & Exit Awards'],
-    ['catalogue', '03→', '2027 Subject Catalogue'],
-    ['pre2027', '04→', 'Pre-2027 Sequence'],
-  ];
+  const TABS = [['structure', 'Structure and credit'], ['admission', 'Admission, accreditation and exits'], ['pre2027', 'Pre-2027 sequence']];
+  const CUSTOM_TABS = [['structure', 'Your plan and credit']].concat(TABS.slice(1));
   // The University's pre-2027 sequence for the degree on screen, with each subject marked against the student's plan:
   // completed, in the plan, counted through its 2027 equivalent, or not there yet.
   function preSequences(ctx) { const d = ctx.tdeg || (ctx.custom ? null : ctx.deg); return d ? PRE_FOR[d.code] || [] : []; }
@@ -2741,10 +2742,11 @@
     const d = ctx.deg;
     const own = ctx.custom && !ctx.edit;
     const tabs = own ? CUSTOM_TABS : TABS;
-    let html = '<div class="drawer-head"><p class="kicker">' + (own ? 'Your custom plan <i>·</i> 2027 Student Handbook' : 'Degree details <i>·</i> 2027 Student Handbook') + '</p><h2>Inside ' + titleHTML(d.title) + '</h2></div>' +
-      '<div class="tabs" role="tablist">' + tabs.map(function (t) {
-        return '<button type="button" class="tab" role="tab" id="tab-' + t[0] + '" data-action="tab" data-tab="' + t[0] + '" aria-selected="' + (ui.tab === t[0]) + '"><span class="idx">' + t[1] + '</span>' + esc(t[2]) + '</button>';
-      }).join('') + '</div><div class="tab-panel" role="tabpanel" aria-labelledby="tab-' + ui.tab + '">';
+    const cat = ui.tab === 'catalogue';
+    let html = '<div class="sheet-head"><div><h2 id="details-heading" tabindex="-1">' + (cat ? 'Subject catalogue' : 'Inside ' + titleHTML(d.title)) + '</h2><p>' + (cat ? esc(d.catalogueNote || 'Every subject in the 2027 list for this degree, with its sessions and campuses.') : own ? 'Your custom plan, with the 2027 Student Handbook' : 'From the 2027 Student Handbook') + '</p></div></div>' +
+      (cat ? '<div class="tab-panel">' : '<div class="tabs" role="tablist" aria-label="Degree details">' + tabs.map(function (t) {
+        return '<button type="button" class="tab" role="tab" id="tab-' + t[0] + '" data-action="tab" data-tab="' + t[0] + '" aria-selected="' + (ui.tab === t[0]) + '">' + esc(t[1]) + '</button>';
+      }).join('') + '</div><div class="tab-panel" role="tabpanel" aria-labelledby="tab-' + ui.tab + '">');
     if (own && ui.tab === 'structure') {
       html += customStructure(ctx);
     } else if (own && ui.tab === 'admission' && !ctx.tdeg) {
@@ -2777,12 +2779,11 @@
         '<h3 class="panel-h" style="margin-top:20px">Exit awards</h3><ul class="exit-list">' + d.exitAwards.map(function (e) {
           return '<li><span>' + (e.code ? '<b class="mono">' + e.code + '</b> ' : '') + esc(e.name) + '</span>' + (e.exitOnly ? '<span class="status status-non">Exit only</span>' : '') + '</li>';
         }).join('') + '</ul></div>' +
-        '<div><h3 class="panel-h">LPAB &amp; professional accreditation</h3><ul class="acc-list">' + d.accreditation.map(function (a) {
+        '<div><h3 class="panel-h">LPAB and professional accreditation</h3><ul class="acc-list">' + d.accreditation.map(function (a) {
           return '<li><span>' + esc(a.name) + '</span><span class="status ' + statusClass(a.status) + '">' + esc(a.status || '') + '</span></li>';
         }).join('') + '</ul></div></div>';
     } else {
-      html += '<p class="cat-count">' + esc(d.catalogueNote || '') + '</p>' +
-        '<div class="cat-filters">' +
+      html += '<div class="cat-filters">' +
         '<div class="field"><label for="cat-q">Search</label><input class="input" id="cat-q" type="search" placeholder="Code or title, e.g. LAWS 4008 or Revenue" value="' + esc(ui.cat.q) + '"></div>' +
         '<div class="field"><label for="cat-comp">Component</label><div class="select-wrap"><select id="cat-comp"><option value="">All components</option>' + d.components.map(function (c) { return '<option' + (ui.cat.comp === c ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') +
           (EXTRA.length ? '<option value="__extra__"' + (ui.cat.comp === '__extra__' ? ' selected' : '') + '>WSU subject list (' + EXTRA.length.toLocaleString('en-AU') + ' more subjects)</option>' : '') + '</select></div></div>' +
@@ -2869,9 +2870,9 @@
     return ctx.slots.reduce(function (n, s) { return n + (s.done && !s.pending && /^LAWS /.test(s.code || '') ? s.cp : 0); }, 0);
   }
   function renderEnquiryBox() {
-    $('#enquiry-box').innerHTML = '<button type="button" class="enq-pill" data-action="enq-toggle" aria-expanded="false" aria-controls="enq-card"><span aria-hidden="true">✉</span><span>Law Enquiry<span class="wide-only"> · 2027 Help</span></span><span class="enq-badge" id="enq-badge"></span><span class="enq-caret" id="enq-caret" aria-hidden="true">▴</span></button>' +
+    $('#enquiry-box').innerHTML = '<button type="button" class="enq-pill" data-action="enq-toggle" aria-expanded="false" aria-controls="enq-card"><span>Law Enquiry<span class="wide-only"> and 2027 help</span></span><span class="enq-badge" id="enq-badge"></span><span class="enq-caret" id="enq-caret" aria-hidden="true">▴</span></button>' +
       '<div class="enq-card" id="enq-card" tabindex="-1" hidden>' +
-      '<div class="enq-head"><div><p class="enq-kicker">School of Law update <i>·</i> 26 Oct<span class="wide-only">ober</span> 2026</p><h2>Law Enquiry and 2027 help</h2></div><button type="button" class="modal-x" data-action="enq-toggle" aria-label="Minimise Law Enquiry">×</button></div>' +
+      '<div class="enq-head"><div><h2>Law Enquiry and 2027 help</h2><p class="enq-kicker">School of Law update, 26 October 2026</p></div><button type="button" class="modal-x" data-action="enq-toggle" aria-label="Minimise Law Enquiry">×</button></div>' +
       '<p>This explorer follows the 2027 Handbook, which reflects the School of Law\'s new curriculum for students starting in 2027. If you are a current student, the School of Law advises choosing the <b>2026 Handbook</b> when you plan and enrol in your 2027 subjects, as it reflects the requirements of your course.</p>' +
       '<p class="enq-status" id="enq-status"></p>' +
       '<details class="enq-more"><summary>Phase 1, 2 and 3: subjects being phased out</summary>' +
@@ -2949,15 +2950,15 @@
   // can always be started from the masthead. It never changes the plan.
   const TOUR_KEY = 'wslsa-2027-tour-dismissed';
   const TOUR_STEPS = [
-    { title: 'Choose your degree', text: 'Start here. Pick your degree and, if it has one, your major or minor. Campus highlight shows what runs at your campus, and Full-time or Part-time changes how your plan is laid out.', targets: ['#dock'], top: true },
-    { title: 'Key facts and progress', text: 'The pills in the banner show the credit points your degree requires, when you are on track to finish and the official 2027 Handbook. The progress bar counts the credit points you have ticked off.', targets: ['#hero-meta', '#dock .progress'], top: true },
-    { title: 'Pathway Advisory', text: 'This bar checks your plan for you: subjects whose 2027 sessions are not published yet (TBC), subjects that do not run at your campus, and prerequisite notes. Press View details to read them.', targets: ['#advisory'] },
-    { title: 'Next to enrol', text: 'This is your next session. Copy Codes gives you the subject codes for MySR and Export .ics saves a calendar reminder. Already studying? Import my progress rebuilds your plan from a PDF, and Tick off from my results ticks subjects from text you paste.', targets: ['#next'] },
-    { title: 'Plan tools', text: 'Undo and Redo step through your changes (' + UNDO_KEYS + ' and ' + REDO_KEYS + '). Re-Pace / Switch Load changes your load for the rest of your degree, with a Leave of Absence, a Spring start and Fast-Track. Plan Tools holds Auto-fill, Pin Snapshot, Simulate Degree Transfer and your own custom plan.', targets: ['#section-tools'] },
-    { title: 'Filter bar and degree map', text: 'Show everything, only what remains, or only what needs action. Type in the box, or press /, to filter your plan by code or title. The degree map shows every session, stays on screen as you scroll and jumps to a session when you press it.', targets: ['#gridbar', '#dmap'] },
-    { title: 'Subject cards', text: 'Tick a subject when you pass it. Press Edit on a card for its tools: Change swaps the subject, Move to sends it to any session, Chain shows what it depends on and unlocks, Defer ↷ moves it to the next session it runs in, and Remove × takes it out. Open slots let you pick an LLB Alternate, and you can drag one subject onto another to swap them.', targets: ['#grid .subj'], fallback: '#grid' },
-    { title: 'Degree details and catalogue', text: 'Credit breakdown, admission, accreditation and exit awards are here. In the subject catalogue tab, + Assign puts a subject straight into an open slot in your plan.', targets: ['#details'] },
-    { title: 'Law Enquiry and your PDF', text: 'The Law Enquiry box in the corner holds the School of Law\'s 2027 advice and drafts an email to the School with your plan attached as a link. Print / Save PDF, at the top of the page or in the Menu, saves a sharp A4 guide of your plan, and PDF Options under More sets it up.', targets: ['#enquiry-box'], also: '[data-action="print"]', top: true, corner: true },
+    { title: 'Choose your degree', text: 'Start here. Press the title to pick your degree. The line under it is yours to change too: your major or minor, the Handbook you follow, full-time or part-time, and a campus to highlight.', targets: ['#cover-main'], top: true },
+    { title: 'Key facts and progress', text: 'The credit points your degree requires, when you are on track to finish and the official 2027 Handbook are here, and the bar counts the credit points you have ticked off.', targets: ['#hero-meta', '#progress-box'], top: true },
+    { title: 'Your degree on a shelf', text: 'Every subject is a book. Its colour is what it counts as, and it fills in once you have completed it. Press a book to go to that subject, or press a year or session on the shelf edge, which stays on screen as you scroll. The meters above pick out one kind of subject.', targets: ['#shelf'] },
+    { title: 'Next to enrol', text: 'This is your next session. Copy codes gives you the subject codes for MySR and Export .ics saves a calendar reminder. Already studying? Import my progress rebuilds your plan from a PDF, and Tick off from my results ticks subjects from text you paste.', targets: ['.desk'] },
+    { title: 'Plan tools', text: 'Undo and Redo step through your changes (' + UNDO_KEYS + ' and ' + REDO_KEYS + '). Re-Pace / switch load changes your load for the rest of your degree, with a Leave of Absence, a Spring start and Fast-Track. Plan tools holds Auto-fill, Pin snapshot, a degree transfer and your own custom plan.', targets: ['#section-tools'] },
+    { title: 'Your subjects', text: 'Tick a subject when you pass it. Press a subject for its tools: Change swaps it, Move to sends it to any session, Chain shows what it depends on and unlocks, Defer moves it to the next session it runs in, and Remove takes it out. Open slots let you pick an LLB Alternate, and you can drag one subject onto another to swap them.', targets: ['#grid .subj'], fallback: '#grid' },
+    { title: 'Checks', page: 'checks', text: 'This page checks your plan for you: subjects whose 2027 sessions are not published yet (TBC), subjects that do not run at your campus, and prerequisite notes.', targets: ['#advisory .sheet-head'], top: true },
+    { title: 'Subjects and Degree', page: 'subjects', text: 'Every subject your degree lists is here, and + Assign puts one straight into an open slot in your plan. The Degree page holds the credit breakdown, admission, accreditation and exit awards.', targets: ['#details .sheet-head'], top: true },
+    { title: 'Law Enquiry and your PDF', page: 'plan', text: 'The Law Enquiry box in the corner holds the School of Law\'s 2027 advice and drafts an email to the School with your plan attached as a link. Print / save PDF, at the top of the page or in the Menu, saves a sharp A4 guide of your plan, and PDF options under More sets it up.', targets: ['#enquiry-box'], also: '[data-action="print"]', top: true, corner: true },
   ];
   function showsOnPage(el) { return !!el && el.getClientRects().length > 0; }
   function tourElements(step) {
@@ -2984,7 +2985,7 @@
     if (step.top) { window.scrollTo(0, 0); return; }
     const box = tourRect(els);
     if (!box) return;
-    const sticky = window.innerWidth > 1040 ? $('#dock-wrap').getBoundingClientRect().height + (els[0].closest('.plan-body') && els[0].id !== 'gridbar' ? 50 : 0) : els[0].closest('#grid') ? 50 : 0;
+    const sticky = $('.topbar').offsetHeight + (els[0].closest('.stack') ? cssPx('--edge-h') : 0);
     const under = window.innerWidth <= 760 ? $('.tour-card').getBoundingClientRect().height + 32 : 0;
     const room = window.innerHeight - sticky - under;
     const h = box.bottom - box.top;
@@ -3052,7 +3053,8 @@
     $('#tour-title').textContent = step.title;
     $('#tour-text').textContent = step.text;
     $('[data-action="tour-back"]').disabled = i === 0;
-    $('[data-action="tour-next"]').textContent = i === TOUR_STEPS.length - 1 ? 'Finish' : 'Next →';
+    $('[data-action="tour-next"]').textContent = i === TOUR_STEPS.length - 1 ? 'Finish' : 'Next';
+    showPage(step.page || 'plan');
     t.els = tourElements(step);
     t.els.forEach(function (el) { el.classList.add('tour-target'); });
     if (step.also) {
@@ -3095,7 +3097,11 @@
     $('#app').inert = false;
     if (t.enqBefore) setEnquiryOpen(true);
     if (t.opener && t.opener.isConnected && showsOnPage(t.opener)) t.opener.focus({ preventScroll: true });
-    else if (t.opener && t.opener.closest && t.opener.closest('#top-actions')) $('.top-menu-btn').focus({ preventScroll: true });
+    else if (t.opener && t.opener.closest && t.opener.closest('#top-actions')) {
+      // the tour starts from the More menu, which has closed since: back to its button, or to Menu on a phone
+      const more = t.opener.closest('.pop') && t.opener.closest('.pop').querySelector('.pop-btn');
+      (more && showsOnPage(more) ? more : $('.top-menu-btn')).focus({ preventScroll: true });
+    }
   }
   function tourKey(ev) {
     if (ev.key === 'Escape') { ev.preventDefault(); endTour(); return; }
@@ -3161,7 +3167,7 @@
   function renderFoot(ctx) {
     $('#site-foot').innerHTML = '<span class="foot-watermark crest-rev" aria-hidden="true"></span><div class="foot-inner">' +
       '<div class="foot-brand"><span class="crest-rev foot-crest" role="img" aria-label="WSLSA crest"></span><div><p class="foot-sub">Western Sydney</p><p class="foot-name">Law Students\' Association</p><p class="foot-tag">Est. 1996 · By students, for students</p></div></div>' +
-      '<div class="foot-col"><h2>Your plan</h2><p>Choices and progress are saved in this browser only and are never uploaded. To continue on another phone or computer, use Copy Share Link and open that link there.</p>' +
+      '<div class="foot-col"><h2>Your plan</h2><p>Choices and progress are saved in this browser only and are never uploaded. To continue on another phone or computer, use Copy share link and open that link there.</p>' +
       '<div class="foot-links"><a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">Official 2027 Handbook →</a><a href="mailto:' + LAW_ENQUIRY + '">Email the Law Enquiry Team →</a><a href="https://wslsa.com.au/" target="_blank" rel="noopener">wslsa.com.au →</a><a href="' + REPORT_URL + '" target="_blank" rel="noopener" title="Something not working, or a subject or session wrong? Tell WSLSA on GitHub">Report a problem →</a></div></div>' +
       '<div class="foot-col"><h2>Disclaimer</h2><p>' + esc(disclaimerText()) + '</p></div>' +
       '</div><div class="foot-base">' + FOOT_LINE + '</div>';
@@ -3170,20 +3176,20 @@
   // an edited pathway, or the student's own plan copied from one, can go back to the WSLSA order
   function canResetSequence(ctx) { return !!(ctx.edit || (isCustom() && ctx.plan.tpl && (!ctx.plan.start || ctx.plan.byBook))); }
   function renderSectionHead(ctx) {
-    $('#section-kicker').innerHTML = (ctx.edit ? 'Your edited pathway' : ctx.custom ? 'Custom pathway' : 'Recommended pathway') + ' <i>·</i> 2027';
+    $('#section-kicker').textContent = (ctx.edit ? 'Your edited pathway' : ctx.custom ? 'Custom pathway' : 'Recommended pathway') + ', 2027';
     const item = function (action, label, title, off) { return '<button type="button" class="tbtn pop-item" data-action="' + action + '"' + (title ? ' title="' + esc(title) + '"' : '') + (off ? ' disabled' : '') + '>' + label + '</button>'; };
     $('#section-tools').innerHTML = '<div class="tool-group tool-group-history">' + historyButtons() + '</div>' +
-      '<button type="button" class="tbtn tbtn-primary" data-action="repace-open" title="Change your load for the rest of your degree, take a session off, start in Spring or finish earlier">Re-Pace / Switch Load</button>' +
-      '<div class="pop plan-tools"><button type="button" class="tbtn pop-btn" data-action="pop-toggle" aria-expanded="false" aria-controls="plan-tools-menu">Plan Tools</button><div class="pop-menu" id="plan-tools-menu" hidden>' +
-      suggestItem(ctx) + pinItems() + item('transfer-open', 'Simulate Degree Transfer', 'See how your completed subjects would count in another degree') +
-      (ctx.custom && (ctx.plan.skip || []).length ? item('guide-restore', 'Restore Dismissed Suggestions', 'Bring back the ' + plural(ctx.plan.skip.length, 'suggestion') + ' you dismissed from the Suggested Remaining Guide') : '') +
+      '<button type="button" class="tbtn tbtn-outline" data-action="repace-open" title="Change your load for the rest of your degree, take a session off, start in Spring or finish earlier">Re-Pace / switch load</button>' +
+      '<div class="pop plan-tools"><button type="button" class="tbtn tbtn-outline pop-btn" data-action="pop-toggle" aria-expanded="false" aria-controls="plan-tools-menu">Plan tools</button><div class="pop-menu" id="plan-tools-menu" hidden>' +
+      suggestItem(ctx) + pinItems() + item('transfer-open', 'Simulate a degree transfer', 'See how your completed subjects would count in another degree') +
+      (ctx.custom && (ctx.plan.skip || []).length ? item('guide-restore', 'Restore dismissed suggestions', 'Bring back the ' + plural(ctx.plan.skip.length, 'suggestion') + ' you dismissed from the Suggested Remaining Guide') : '') +
       ((ctx.custom ? ctx.tdeg : true) ? item('handbook-compare', 'Compare Handbooks', 'See what you would still need under the pre-2027 and the 2027 Handbook, side by side') : '') +
-      '<span class="pop-sep"></span>' + (canResetSequence(ctx) ? item('reset-sequence', 'Reset to Default Sequence', 'Put back the WSLSA order and subjects, keeping your ticks') : '') + (isCustom()
-        ? item('custom-setup', 'Custom Plan Setup', 'Change the degree name, credit points or starting template') +
-          item('custom-exit', '← WSLSA Pathways', 'Your custom plan is kept; switch back any time from the Degree menu')
-        : item('custom-from-current', 'Customise This Pathway', 'Copy this pathway into your own editable plan') +
-          (state.custom ? item('custom-open', 'Open My Custom Plan', 'Switch to your saved custom plan') : item('custom-open', 'Build My Own', 'Set the credit points and build a degree from scratch'))) +
-      '<span class="pop-sep"></span>' + item('reset', 'Reset Plan', isCustom() ? 'Clear your custom plan and rebuild it' : 'Clear choices, changes and progress for this pathway') + '</div></div>';
+      '<span class="pop-sep"></span>' + (canResetSequence(ctx) ? item('reset-sequence', 'Reset to default sequence', 'Put back the WSLSA order and subjects, keeping your ticks') : '') + (isCustom()
+        ? item('custom-setup', 'Custom plan setup', 'Change the degree name, credit points or starting template') +
+          item('custom-exit', 'Back to the WSLSA pathways', 'Your custom plan is kept; switch back any time from the Degree menu')
+        : item('custom-from-current', 'Customise this pathway', 'Copy this pathway into your own editable plan') +
+          (state.custom ? item('custom-open', 'Open my custom plan', 'Switch to your saved custom plan') : item('custom-open', 'Build my own', 'Set the credit points and build a degree from scratch'))) +
+      '<span class="pop-sep"></span>' + item('reset', 'Reset plan', isCustom() ? 'Clear your custom plan and rebuild it' : 'Clear choices, changes and progress for this pathway') + '</div></div>';
     syncHistoryButtons();
   }
 
@@ -3256,7 +3262,7 @@
     ui.shown = { done: ctx.doneCP, cp: ctx.deg.cp, pct: pct };
     countTo($('#progress-num .num'), shown ? shown.done : ctx.doneCP, ctx.doneCP);
     countTo($('#hero-meta .hp-cp .num'), shown ? shown.cp : ctx.deg.cp, ctx.deg.cp);
-    const bar = $('#dock .bar');
+    const bar = $('#progress-box .bar');
     bar.setAttribute('aria-valuenow', ctx.doneCP);
     const fill = bar.firstElementChild;
     if (shown && shown.pct !== pct && motionOK()) {
@@ -3266,7 +3272,7 @@
       fill.style.transition = '';
     }
     fill.style.width = pct + '%';
-    $('#mini-num').innerHTML = '<b>' + ctx.doneCP + '</b> / ' + ctx.deg.cp + ' CP';
+    // the page tabs carry the same progress, as a line that stays in sight on a phone
     $('#mini-fill').style.width = pct + '%';
     $('#mini-track').setAttribute('aria-valuemax', ctx.deg.cp);
     $('#mini-track').setAttribute('aria-valuenow', ctx.doneCP);
@@ -3420,8 +3426,9 @@
       el.classList.toggle('just-done', s.done);
       el.classList.toggle('offcampus', !!(state.campus && ctx.risks.campus.indexOf(s) >= 0));
       el.querySelector('.tick input').checked = s.done;
-      el.querySelector('.subj-meta').innerHTML = '<span class="cat">' + esc(s.typeLabel) + '</span>' + slotFlags(s, ctx);
-      el.querySelector('.subj-side .pills').innerHTML = slotOffer(s, ctx);
+      el.querySelector('.subj-meta').innerHTML = slotMeta(s, ctx);
+      const pills = el.querySelector('.subj-side .pills');
+      if (pills) pills.innerHTML = slotOffer(s, ctx);
       el.querySelector('.subj-edit').innerHTML = slotTools(s, ctx);
     });
     const after = yearsDone(ctx);
@@ -3626,7 +3633,7 @@
   }
   function suggestItem(ctx) {
     const any = openChoices(ctx).length;
-    return '<button type="button" class="tbtn pop-item" data-action="suggest"' + (any ? '' : ' disabled') + ' title="' + (any ? 'Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') : 'No open slots to fill') + '">Auto-fill Open Slots</button>';
+    return '<button type="button" class="tbtn pop-item" data-action="suggest"' + (any ? '' : ' disabled') + ' title="' + (any ? 'Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') : 'No open slots to fill') + '">Auto-fill open slots</button>';
   }
   function prereqsMet(code, idx, ctx, placed) {
     return (REQ_GROUPS[code] || []).every(function (group) {
@@ -4009,7 +4016,11 @@
     const f = focusBack;
     focusBack = null;
     let el = f.el && f.el.isConnected ? f.el : f.id ? document.getElementById(f.id) : null;
-    if (!el && f.action) el = document.querySelector('[data-action="' + f.action + '"]' + (f.slot ? '[data-slot="' + f.slot + '"]' : ''));
+    if (!el && f.action) {
+      // the same control can stand in two places, one for a phone, so the one on screen is the one to go back to
+      const all = Array.from(document.querySelectorAll('[data-action="' + f.action + '"]' + (f.slot ? '[data-slot="' + f.slot + '"]' : '')));
+      el = all.find(function (x) { return x.offsetParent; }) || all[0];
+    }
     if (el && el.focus) el.focus({ preventScroll: true });
     if (el && document.activeElement !== el && el.closest('.pop')) {
       const button = el.closest('.pop').querySelector('.pop-btn');
@@ -4054,9 +4065,9 @@
     else if (card) xrayFollow(card.dataset.slot, XRAY_INTENT);
     else xrayFollow('', 60);
   }
-  // The background: a few large, soft lights in the association's gold and crimson drift slowly behind the page. It is
-  // drawn at half size and about twenty frames a second, stops while the tab is hidden, and is not drawn at all under
-  // reduced motion.
+  // The cover's background: a few large, soft lights in the association's gold and crimson drift slowly across it. It is
+  // drawn at half size and about twenty frames a second, stops while the cover is out of sight or the tab is hidden, and
+  // is not drawn at all under reduced motion.
   (function () {
     const c = $('#bg-canvas');
     if (!c || !c.getContext) return;
@@ -4066,19 +4077,20 @@
     let lights = [];
     let last = 0;
     let raf = 0;
+    let seen = true;
     const size = function () {
       const w0 = w;
       const h0 = h;
-      w = c.width = Math.ceil(window.innerWidth / 2);
-      h = c.height = Math.ceil(window.innerHeight / 2);
+      w = c.width = Math.ceil(c.parentNode.clientWidth / 2);
+      h = c.height = Math.ceil(c.parentNode.clientHeight / 2);
       if (lights.length && w0 && h0) {
         lights.forEach(function (l) { l.x *= w / w0; l.y *= h / h0; });
         return;
       }
-      const n = Math.max(6, Math.min(12, Math.round(w * h / 60000)));
+      const n = 7;
       lights = [];
       for (let i = 0; i < n; i++) {
-        lights.push({ x: Math.random() * w, y: Math.random() * h, r: (0.16 + Math.random() * 0.2) * Math.max(w, h), vx: (Math.random() - 0.5) * 0.14, vy: (Math.random() - 0.5) * 0.14, gold: i % 2 === 0, ph: Math.random() * 6.3 });
+        lights.push({ x: Math.random() * w, y: Math.random() * h, r: (0.18 + Math.random() * 0.2) * w, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.12, gold: i % 2 === 0, ph: Math.random() * 6.3 });
       }
     };
     const draw = function (now) {
@@ -4091,10 +4103,10 @@
         l.x += l.vx; l.y += l.vy;
         if (l.x < -l.r) l.x = w + l.r; else if (l.x > w + l.r) l.x = -l.r;
         if (l.y < -l.r) l.y = h + l.r; else if (l.y > h + l.r) l.y = -l.r;
-        const a = (dark ? (l.gold ? 0.12 : 0.24) : (l.gold ? 0.15 : 0.085)) * (0.7 + 0.3 * Math.sin(now / 4200 + l.ph));
+        const a = (l.gold ? (dark ? 0.2 : 0.3) : 0.5) * (0.7 + 0.3 * Math.sin(now / 4200 + l.ph));
         const grad = g.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
-        grad.addColorStop(0, (l.gold ? 'rgba(197, 155, 39, ' : 'rgba(139, 0, 41, ') + a.toFixed(3) + ')');
-        grad.addColorStop(1, l.gold ? 'rgba(197, 155, 39, 0)' : 'rgba(139, 0, 41, 0)');
+        grad.addColorStop(0, (l.gold ? 'rgba(197, 155, 39, ' : 'rgba(166, 12, 60, ') + a.toFixed(3) + ')');
+        grad.addColorStop(1, l.gold ? 'rgba(197, 155, 39, 0)' : 'rgba(166, 12, 60, 0)');
         g.fillStyle = grad;
         g.fillRect(l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
       });
@@ -4102,13 +4114,14 @@
     const start = function () {
       cancelAnimationFrame(raf);
       c.hidden = !motionOK();
-      if (motionOK() && !document.hidden) raf = requestAnimationFrame(draw);
+      if (motionOK() && !document.hidden && seen) raf = requestAnimationFrame(draw);
     };
     // it starts once the page is up and the browser is idle, so it never delays the plan appearing
     const begin = function () {
       size();
       start();
-      window.addEventListener('resize', size);
+      if (window.ResizeObserver) new ResizeObserver(size).observe(c.parentNode); else window.addEventListener('resize', size);
+      if (window.IntersectionObserver) new IntersectionObserver(function (e) { seen = e[e.length - 1].isIntersecting; start(); }).observe(c.parentNode);
       document.addEventListener('visibilitychange', start);
       window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', start);
     };
@@ -4973,7 +4986,7 @@
     };
   }
   function pinItems() {
-    return '<button type="button" class="tbtn pop-item" data-action="pin" title="Save this plan as a baseline, then change things and compare">' + (ui.pin ? 'Re-pin Snapshot' : 'Pin Snapshot') + '</button>' +
+    return '<button type="button" class="tbtn pop-item" data-action="pin" title="Save this plan as a baseline, then change things and compare">' + (ui.pin ? 'Re-pin snapshot' : 'Pin snapshot') + '</button>' +
       (ui.pin ? '<button type="button" class="tbtn pop-item" data-action="compare">Compare with Pinned</button>' : '');
   }
   function pinPlan() {
@@ -5137,13 +5150,16 @@
     renderMap(ctx);
     renderGrid(ctx);
     renderGuide(ctx);
-    renderDetails(ctx);
+    if (ui.page === 'subjects' || ui.page === 'degree') renderDetails(ctx);
     renderFoot(ctx);
     syncEnquiry(ctx);
     applyGridFilter();
     if (active && document.getElementById(active) && /^(sel-|cat-|custom-name)/.test(active)) document.getElementById(active).focus({ preventScroll: true });
     saveState();
     afterRender(ctx);
+    // the first time, the page has not been laid out yet and the observers measure it once it has
+    if (ui.drawn || !window.ResizeObserver) syncShelf();
+    ui.drawn = true;
     if (ctx.custom && ctx.guide) sizeGuidePin();
     if (ui.modal === 'export') renderExportPreview();
   }
@@ -5183,12 +5199,12 @@
     syncHistoryButtons();
   }
   function historyButtons() {
-    return '<button type="button" class="tbtn tbtn-history" data-action="undo" disabled>↶ Undo</button>' +
-      '<button type="button" class="tbtn tbtn-history" data-action="redo" disabled>↷ Redo</button>';
+    return '<button type="button" class="tbtn tbtn-history" data-action="undo" aria-label="Undo" disabled><span aria-hidden="true">↶</span><span class="tl">Undo</span></button>' +
+      '<button type="button" class="tbtn tbtn-history" data-action="redo" aria-label="Redo" disabled><span aria-hidden="true">↷</span><span class="tl">Redo</span></button>';
   }
   function syncHistoryButtons() {
     const set = function (action, entry, word, keys) {
-      document.querySelectorAll('#section-tools [data-action="' + action + '"], #mini-bar [data-action="' + action + '"]').forEach(function (b) {
+      document.querySelectorAll('#section-tools [data-action="' + action + '"], .page-undo[data-action="' + action + '"]').forEach(function (b) {
         b.disabled = !entry;
         b.title = entry ? word + ': ' + entry.label + ' (' + keys + ')' : 'Nothing to ' + word.toLowerCase() + ' yet';
       });
@@ -5314,8 +5330,9 @@
     // the map marks where the matches are, as they may be far from the screen
     const map = $('#dmap');
     map.querySelectorAll('.dm-seg i').forEach(function (i) { i.classList.toggle('hit', !!marks[i.dataset.slot]); });
+    map.classList.toggle('has-hits', !!Object.keys(marks).length);
     map.querySelectorAll('.dm-year').forEach(function (li) {
-      li.querySelectorAll('.dm-s').forEach(function (b) { b.classList.toggle('has-hit', !!b.querySelector('i.hit')); });
+      li.querySelectorAll('.dm-s').forEach(function (b) { b.classList.toggle('has-hit', !!li.querySelector('.dm-seg[data-s="' + b.dataset.s + '"] i.hit')); });
       li.querySelector('.dm-y').classList.toggle('has-hit', !!li.querySelector('i.hit'));
     });
     $('#gv-remaining').textContent = ctx.slots.filter(function (s) { return !s.done; }).length;
@@ -5343,17 +5360,24 @@
     saveState();
   }
   // the bar joins the sticky stack only while the filter is in use, so it costs no height the rest of the time
+  // A measurement the styles use, kept on the root element. Every write there restyles the whole page, so only a change is written.
+  const rootSize = {};
+  function setRootSize(name, px) {
+    if (rootSize[name] === px) return;
+    rootSize[name] = px;
+    document.documentElement.style.setProperty(name, px + 'px');
+  }
   function syncGridBar() {
     const bar = $('#gridbar');
     const on = document.activeElement === $('#grid-q') || !!ui.gridQ;
     bar.classList.toggle('is-searching', on);
     // on a phone only the search row needs to stay, so the view buttons above it slide off the top
     const hide = window.innerWidth <= 760 ? $('.grid-search').offsetTop : 0;
-    const root = document.documentElement.style;
-    root.setProperty('--bar-hide', hide + 'px');
-    root.setProperty('--bar-h', on ? Math.max(0, bar.offsetHeight - hide) + 'px' : '0px');
+    setRootSize('--bar-hide', hide);
+    setRootSize('--bar-h', on ? Math.max(0, bar.offsetHeight - hide) : 0);
   }
   function focusGridFilter() {
+    showPage('plan', true);
     const q = $('#grid-q');
     $('#gridbar').classList.add('is-searching');
     const r = q.getBoundingClientRect();
@@ -5397,6 +5421,7 @@
     });
   }
   function flashSlot(id, stay) {
+    showPage('plan', true);
     const el = document.getElementById('slot-' + id);
     if (!el) return;
     const home = el.closest('.year');
@@ -6165,6 +6190,7 @@
     }
     const years = plan.slots.reduce(function (m, x) { return Math.max(m, x.y); }, 0);
     toast(start === 'keep' ? 'Custom plan updated: ' + plan.cp + ' CP required.' : 'Custom plan ready: ' + plural(plan.slots.length, 'slot') + ' across ' + plural(years, 'year') + '.');
+    showPage('plan', true);
     const head = $('.section-head');
     if (head) head.scrollIntoView({ behavior: scrollMode(), block: 'start' });
   }
@@ -6860,6 +6886,7 @@
     renderEntering();
     ui.guideOpen = true;
     toast('Plan rebuilt from your ' + p.info.kind + ': ' + done + ' completed' + (now ? ', ' + now + ' in progress' : '') + ', and ' + p.rest.length + ' still to place, listed in the Suggested Remaining Guide.');
+    showPage('plan', true);
     const head = $('.section-head');
     if (head) head.scrollIntoView({ behavior: scrollMode(), block: 'start' });
   }
@@ -7130,7 +7157,7 @@
     // a year with nothing in it yet takes no room on paper: what is still to place is listed in its own box
     return timeline(ctx, 'FT').filter(function (y) { return y.Autumn.length + y.Spring.length + y.Summer.length > 0; }).map(function (y) {
       const sessions = y.Summer.length ? PLAN_SESSIONS : SESSIONS;
-      return '<div class="pd-year' + (y.Summer.length ? ' has-summer' : '') + '"><div class="pd-ylabel"><span class="pd-roman">' + roman(y.year) + '</span><span class="pd-yword">Year ' + y.year + '</span></div>' +
+      return '<div class="pd-year' + (y.Summer.length ? ' has-summer' : '') + '"><div class="pd-ylabel"><span class="pd-yword">Year </span><span class="pd-num">' + y.year + '</span><span class="pd-yword">' + calYear(y.year) + '</span></div>' +
         sessions.map(function (sess) { return pdTable(sess, y[sess].slice().sort(function (a, b) { return a.raw.slot - b.raw.slot; }), ticks); }).join('') + '</div>';
     }).join('');
   }
@@ -7361,11 +7388,49 @@
   }
 
   // ======================================================================== events
-  // --mini-h is the room the progress bar at the bottom of a small screen takes while it is up, and 0 otherwise
-  function syncMiniHeight() {
-    const bar = $('#mini-bar');
-    const up = bar.classList.contains('is-on') && !bar.classList.contains('is-min') && getComputedStyle(bar).display !== 'none';
-    document.documentElement.style.setProperty('--mini-h', up ? Math.round(bar.getBoundingClientRect().height) + 'px' : '0px');
+  // ======================================================================== pages
+  // The plan, its checks, the subject catalogue and the degree's own details are four pages of the one document, so each
+  // is short enough to take in. The browser's Back button steps through them, and each keeps the place it was left at.
+  // Only the page on screen is drawn: the catalogue, by far the largest, waits until it is asked for.
+  const PAGES = ['plan', 'checks', 'subjects', 'degree'];
+  function cssPx(name) { return parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0; }
+  function showPage(page, remember) {
+    if (PAGES.indexOf(page) < 0) page = 'plan';
+    if (page === ui.page) return false;
+    if (ui.page) ui.left[ui.page] = window.scrollY;
+    if (remember) history.pushState({ page: page }, '');
+    ui.page = page;
+    document.body.dataset.page = page;
+    document.querySelectorAll('[data-on]').forEach(function (el) { el.hidden = el.dataset.on.split(' ').indexOf(page) < 0; });
+    document.querySelectorAll('.page-tab').forEach(function (b) { if (b.dataset.page === page) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    if (page === 'subjects') ui.tab = 'catalogue';
+    else if (page === 'degree') ui.tab = ui.degreeTab || 'structure';
+    if (lastCtx && (page === 'subjects' || page === 'degree')) renderDetails(lastCtx);
+    // on opening there is nothing on the shelf to measure yet, and its observer sees it fill
+    if (ui.drawn) syncShelf();
+    return true;
+  }
+  function goPage(page, at) {
+    setTopMenu(false);
+    if (page === ui.page) { window.scrollTo({ top: 0, behavior: scrollMode() }); return; }
+    transition(function () {
+      showPage(page, true);
+      window.scrollTo(0, at == null ? ui.left[page] || 0 : at);
+    });
+  }
+  window.addEventListener('popstate', function (ev) {
+    const page = ev.state && ev.state.page || 'plan';
+    if (page !== ui.page && lastCtx) { showPage(page); window.scrollTo(0, ui.left[page] || 0); }
+  });
+  // Once the page is scrolled the shelf slides up under the masthead until only its edge, with the years on it, is left:
+  // --shelf-hide is how much of it goes, and --edge-h what stays.
+  function syncShelf() {
+    const shelf = $('#shelf');
+    const edge = shelf.querySelector('.dm-edge');
+    const all = shelf.hidden ? 0 : shelf.offsetHeight;
+    const keep = all && edge ? Math.ceil(shelf.getBoundingClientRect().bottom - edge.getBoundingClientRect().top) : 0;
+    setRootSize('--edge-h', keep);
+    setRootSize('--shelf-hide', Math.max(0, all - keep));
   }
   function closePops() {
     document.querySelectorAll('.pop-menu:not([hidden])').forEach(function (m) {
@@ -7390,13 +7455,19 @@
     // a press anywhere on a year's banner opens or closes the year, as its arrow button does; the banner's own
     // buttons keep their jobs, and the arrow stays the control for keyboards and screen readers
     const bar = ev.target.closest('#grid .year-bar');
-    if (bar && !ev.target.closest('button, a, input, select, label')) {
+    if (bar && !ev.target.closest('button, a, input, select, label, .pop')) {
       const arrow = bar.querySelector('.year-toggle');
       if (arrow) arrow.click();
       return;
     }
-    const el = ev.target.closest('[data-action]');
-    if (!el) return;
+    let el = ev.target.closest('[data-action]');
+    if (!el) {
+      // a press on a subject's own line opens its tools, as its button does
+      const line = ev.target.closest('#grid .subj');
+      if (!line || ev.target.closest('label, select, input, .subj-edit, .pop') || String(window.getSelection())) return;
+      el = line.querySelector('.subj-more');
+      if (!el) return;
+    }
     const a = el.dataset.action;
     const ctx = lastCtx;
     switch (a) {
@@ -7454,6 +7525,7 @@
         break;
       }
       case 'cat-back': {
+        showPage('subjects', true);
         const row = document.querySelector('#cat-results [data-action="cat-jump"][data-slot="' + ui.catBack + '"]');
         $('#toast').classList.remove('show');
         if (row) {
@@ -7496,10 +7568,11 @@
         target.scrollIntoView({ behavior: scrollMode(), block: 'start' });
         break;
       }
-      case 'top': ev.preventDefault(); window.scrollTo({ top: 0, behavior: scrollMode() }); break;
+      case 'page': goPage(el.dataset.page); break;
+      case 'top': ev.preventDefault(); goPage('plan', 0); break;
       case 'skip': {
         ev.preventDefault();
-        const heading = $('#plan-heading');
+        const heading = $(ui.page === 'plan' ? '#plan-heading' : ui.page === 'checks' ? '#checks-heading' : '#details-heading');
         heading.focus({ preventScroll: true });
         heading.scrollIntoView({ behavior: scrollMode(), block: 'start' });
         break;
@@ -7536,9 +7609,9 @@
       case 'print': doPrint(); break;
       case 'why': ui.whyOpen = !ui.whyOpen; renderHero(ctx); break;
       case 'open-advisory': {
-        ui.advisoryOpen = true;
-        const box = $('#advisory-box');
-        if (box) { box.open = true; box.scrollIntoView({ behavior: scrollMode(), block: 'start' }); }
+        goPage('checks', 0);
+        const part = $('#risk-advisor');
+        if (part) part.scrollIntoView({ behavior: scrollMode(), block: 'center' });
         break;
       }
       case 'export-print': doPrint(); break;
@@ -7589,7 +7662,7 @@
       case 'tab': {
         const tab = el.dataset.tab;
         transition(function () {
-          ui.tab = tab;
+          ui.tab = ui.degreeTab = tab;
           renderDetails(ctx);
           if (motionOK()) $('.tab-panel').classList.add('panel-in');
           $('#tab-' + tab).focus();
@@ -7626,6 +7699,15 @@
         refreshDone(ids);
         break;
       }
+      case 'past-done': {
+        const ids = pastOpen(ctx).map(function (s) { return s.id; });
+        if (!ids.length) break;
+        noteChange('ticked your past subjects');
+        ids.forEach(function (id) { setDone(id, true); });
+        refreshDone(ids);
+        toast(plural(ids.length, 'past subject') + ' ticked. Untick any you have not passed.');
+        break;
+      }
       case 'xray': {
         const id = el.dataset.slot;
         ui.xrayPin = ui.xrayPin === id ? '' : id;
@@ -7655,19 +7737,6 @@
         pressArea('cat-area', ui.cat.area);
         renderCatalogueRows(ctx);
         break;
-      case 'mini-top': {
-        window.scrollTo({ top: $('#dock-wrap').getBoundingClientRect().top + window.scrollY - 8, behavior: scrollMode() });
-        const first = $('#sel-degree');
-        if (first) first.focus({ preventScroll: true });
-        break;
-      }
-      case 'mini-toggle': {
-        const small = $('#mini-bar').classList.toggle('is-min');
-        syncMiniHeight();
-        el.setAttribute('aria-expanded', String(!small));
-        el.setAttribute('aria-label', small ? 'Expand progress bar' : 'Collapse progress bar');
-        break;
-      }
       case 'pick-reset':
         Object.assign(ui.picker, { q: '', area: '', level: '', showOff: false, campusOnly: false });
         renderPicker(false);
@@ -7799,14 +7868,14 @@
       case 'guide-fill': addFromGuide(lastCtx.guide.items.map(function (r, i) { return i; }), ''); break;
       case 'plan-fix': fixPlan(); break;
       case 'pre-tab': {
-        ui.tab = 'pre2027';
-        renderDetails(lastCtx);
-        const d = $('#details');
-        if (d) d.scrollIntoView({ behavior: scrollMode(), block: 'start' });
+ui.tab = ui.degreeTab = 'pre2027';
+        if (ui.page === 'degree') renderDetails(lastCtx);
+        goPage('degree', 0);
         break;
       }
       case 'track-filter': setTrack(el.dataset.k); break;
       case 'stage': {
+        showPage('plan', true);
         const n = nextSession(lastCtx);
         const target = n ? document.querySelector('#year-' + n.year + ' .session[data-s="' + n.session + '"]') : $('#next');
         if (n) { const yr = document.getElementById('year-' + n.year); if (yr && yr.classList.contains('is-folded')) setYearFold(n.year, false); }
@@ -7819,13 +7888,13 @@
         document.querySelectorAll('#grid .subj.is-open').forEach(function (c) {
           c.classList.remove('is-open');
           const b = c.querySelector('.subj-more');
-          if (b) { b.setAttribute('aria-expanded', 'false'); b.querySelector('.sm-t').textContent = 'Edit ▾'; }
+          if (b) { b.setAttribute('aria-expanded', 'false'); b.setAttribute('aria-label', b.getAttribute('aria-label').replace('Close the tools for ', 'Edit ')); }
         });
         ui.openCard = opening ? id : '';
         if (opening) {
           el.closest('.subj').classList.add('is-open');
           el.setAttribute('aria-expanded', 'true');
-          el.querySelector('.sm-t').textContent = 'Done ▴';
+          el.setAttribute('aria-label', el.getAttribute('aria-label').replace('Edit ', 'Close the tools for '));
         }
         break;
       }
@@ -7860,6 +7929,7 @@
       }
       case 'guide-open': {
         ui.guideOpen = true;
+        showPage('plan', true);
         const box = $('#guide-box');
         if (box) { box.open = true; box.scrollIntoView({ behavior: scrollMode(), block: 'start' }); }
         break;
@@ -8094,10 +8164,8 @@
       if (ui.modal === 'picker') { ev.preventDefault(); $('#pick-q').focus(); }
       else if (!ui.modal) {
         ev.preventDefault();
-        // the catalogue's own search when it is the thing on screen, otherwise the filter on the plan
-        const q = $('#cat-q');
-        const r = q ? q.getBoundingClientRect() : null;
-        if (r && r.top >= 0 && r.bottom <= window.innerHeight) q.focus({ preventScroll: true });
+        // the catalogue's own search on its page, otherwise the filter on the plan
+        if (ui.page === 'subjects') $('#cat-q').focus();
         else focusGridFilter();
       }
       return;
@@ -8123,11 +8191,10 @@
   });
 
   window.addEventListener('resize', function () { if (ui.modal === 'export') renderExportPreview(); });
-  // remember whether the advisory panel is open across re-renders (toggle does not bubble)
+  // what a student has opened stays open when the page is drawn again (toggle does not bubble)
   document.addEventListener('toggle', function (ev) {
     const gs = ev.target.classList && ev.target.classList.contains('guide-sess') ? ev.target : null;
     if (gs) { ui.guideSess = ui.guideSess || {}; ui.guideSess[gs.dataset.k] = gs.open; return; }
-    if (ev.target.id === 'advisory-box') ui.advisoryOpen = ev.target.open;
     if (ev.target.id === 'legend-box') ui.legendOpen = ev.target.open;
     if (ev.target.id === 'guide-box') {
       ui.guideOpen = ev.target.open;
@@ -8149,18 +8216,9 @@
   });
 
   if (window.ResizeObserver) {
-    new ResizeObserver(function () {
-      document.documentElement.style.setProperty('--dock-h', Math.ceil($('#dock-wrap').getBoundingClientRect().height) + 'px');
-    }).observe($('#dock-wrap'));
+    new ResizeObserver(function () { setRootSize('--head-h', $('.topbar').offsetHeight); }).observe($('.topbar'));
+    new ResizeObserver(syncShelf).observe($('#shelf'));
     new ResizeObserver(syncGridBar).observe($('#gridbar'));
-  }
-
-  // ======================================================================== phone progress bar
-  if (window.IntersectionObserver) {
-    new IntersectionObserver(function (entries) {
-      $('#mini-bar').classList.toggle('is-on', !entries[0].isIntersecting && entries[0].boundingClientRect.top < 0);
-      syncMiniHeight();
-    }).observe($('#dock-wrap'));
   }
 
   // ======================================================================== boot
@@ -8169,9 +8227,11 @@
   renderEnquiryBox();
   syncTheme();
   document.querySelectorAll('.view-modes button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === state.view)); });
-  if (window.matchMedia('(hover: none)').matches) $('#grid-q').placeholder = 'Filter by code or title';
+  if (window.matchMedia('(hover: none)').matches) $('#grid-q').placeholder = 'Find a subject in your plan';
   $('#grid-q').addEventListener('focus', syncGridBar);
   $('#grid-q').addEventListener('blur', syncGridBar);
+  // a reload stays on the page it was on; a shared link, which clears the state, always opens the plan
+  showPage(history.state && history.state.page || 'plan');
   render();
   if (opened === false) toast(LINK_FAILED);
   if (askTour) {

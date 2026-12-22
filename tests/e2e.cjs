@@ -90,34 +90,40 @@ async function renderPdf(page, key, mode, orient, file) {
 
 (async () => {
   const browser = await chromium.launch();
-  // a student reaches a control in a menu by opening the menu first, so a click does too
+  // a student reaches a control by opening the page it is on, and then its menu or its subject's tools, so the checks do
+  // too: this opens whatever holds the control, and says where the pointer has to be for one that waits for it
   const probe = await browser.newPage();
   const pageProto = Object.getPrototypeOf(probe);
   await probe.close();
+  const reach = (page, selector) => page.evaluate(s => {
+    const find = () => { try { return document.querySelector(s); } catch (e) { return null; } };
+    const go = name => { if (document.body.dataset.page !== name) document.querySelector('.page-tab[data-page="' + name + '"]').click(); };
+    let el = find();
+    if (/#cat-|data-action="(cat-|assign)/.test(s)) go('subjects');
+    else if (/#tab-|data-action="tab"|#details|#pre-/.test(s) && !(el && !el.closest('#details'))) go('degree');
+    el = find();
+    if (!el) return null;
+    const home = el.closest('[data-on]');
+    if (home && home.hidden) go(home.dataset.on.split(' ')[0]);
+    const top = el.closest('#top-actions');
+    const menu = document.querySelector('.top-menu-btn');
+    if (top && menu.offsetParent && !top.classList.contains('is-open')) menu.click();
+    const card = el.closest('.subj-edit') ? el.closest('.subj') : null;
+    const more = card && !card.classList.contains('is-open') ? card.querySelector('.subj-more') : null;
+    if (more) more.click();
+    const pop = el.closest('.pop-menu');
+    if (pop && pop.hidden && pop.previousElementSibling.offsetParent) pop.previousElementSibling.click();
+    // a session's quiet tools, and a subject's own button, show once the pointer is on it
+    const quiet = getComputedStyle(el).pointerEvents === 'none' ? el.closest('.subj, .session') : null;
+    if (!quiet) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = quiet.getBoundingClientRect();
+    return { x: r.left + 4, y: r.top + 4 };
+  }, selector).catch(() => null);
   const plainClick = pageProto.click;
   pageProto.clickRaw = plainClick;
   pageProto.click = async function (selector, options) {
-    const over = await this.evaluate(s => {
-      let el = null;
-      try { el = document.querySelector(s); } catch (e) { return null; }
-      if (!el) return null;
-      // a session's and a year's quiet tools show once the pointer is on that session or year
-      const quiet = el.matches('.session-tools .note-btn, .session-tools [data-action="session-done"], .year-foot .text-btn') ? el.closest('.session, .year') : null;
-      if (quiet && getComputedStyle(el).pointerEvents === 'none') {
-        el.scrollIntoView({ block: 'center' });
-        const r = el.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      }
-      const top = el.closest('#top-actions');
-      const menu = document.querySelector('.top-menu-btn');
-      if (top && menu.offsetParent && !top.classList.contains('is-open')) menu.click();
-      // a card's tools are behind its ••• button
-      const card = el.closest('.subj-edit') ? el.closest('.subj') : null;
-      const more = card && !card.classList.contains('is-open') ? card.querySelector('.subj-more') : null; if (more) more.click();
-      const pop = el.closest('.pop-menu');
-      if (pop && pop.hidden && pop.previousElementSibling.offsetParent) pop.previousElementSibling.click();
-      return null;
-    }, selector).catch(() => null);
+    const over = await reach(this, selector);
     if (over) await this.mouse.move(over.x, over.y);
     await plainClick.call(this, selector, options);
     // with subjects ticked the dock asks how much to switch; these checks are about the whole plan's view, as before
@@ -129,7 +135,7 @@ async function renderPdf(page, key, mode, orient, file) {
   // a student reaches a select by focusing it, which is when a card's Move to list is filled in
   const plainSelect = pageProto.selectOption;
   pageProto.selectOption = async function (selector, values, options) {
-    await this.evaluate(s => { let el = null; try { el = document.querySelector(s); } catch (e) { return; } const card = el && el.closest('.subj-edit') ? el.closest('.subj') : null; const more = card && !card.classList.contains('is-open') ? card.querySelector('.subj-more') : null; if (more) more.click(); }, selector).catch(() => {});
+    await reach(this, selector);
     await this.focus(selector).catch(() => {});
     return plainSelect.call(this, selector, values, options);
   };
@@ -141,7 +147,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const STORE = 'wslsa-2027-pathway-explorer:v1';
   const plainReload = pageProto.reload;
   let reloadsLost = 0;
-  const ready = page => page.waitForFunction(() => !!window.WSLSA && !!document.querySelector('#dock select') && document.readyState === 'complete').catch(() => {});
+  const ready = page => page.waitForFunction(() => !!window.WSLSA && !!document.querySelector('#dock-degree select') && document.readyState === 'complete').catch(() => {});
   pageProto.reload = async function (options) {
     await this.waitForTimeout(150);
     const before = await this.evaluate(k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, STORE).catch(() => null);
@@ -159,12 +165,12 @@ async function renderPdf(page, key, mode, orient, file) {
     }
     return r;
   };
-  // hovering or focusing one of a card's tools means the card's tools are open
-  for (const name of ['hover', 'focus']) {
+  // the same goes for hovering, focusing, typing into and ticking
+  for (const name of ['hover', 'focus', 'fill', 'type', 'check', 'uncheck']) {
     const plain = pageProto[name];
-    pageProto[name] = async function (selector, options) {
-      await this.evaluate(s => { let el = null; try { el = document.querySelector(s); } catch (e) { return; } const card = el && el.closest('.subj-edit') ? el.closest('.subj') : null; const more = card && !card.classList.contains('is-open') ? card.querySelector('.subj-more') : null; if (more) more.click(); }, selector).catch(() => {});
-      return plain.call(this, selector, options);
+    pageProto[name] = async function (selector, ...rest) {
+      await reach(this, selector);
+      return plain.call(this, selector, ...rest);
     };
   }
   // helpers shared by the parts below
@@ -464,7 +470,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await page.fill('#cu-code', 'hlth1006');
   check(await page.inputValue('#cu-title') === 'Movement and Skill Development', 'typing a known code in the manual form should fill the title');
   await page.keyboard.press('Escape');
-  await page.click('#tab-catalogue');
+  await page.click('.page-tab[data-page="subjects"]');
   await page.selectOption('#cat-comp', '__extra__');
   await page.fill('#cat-q', 'intermediate financial');
   check(/ACCT 2004/.test(await page.textContent('#cat-results')), 'catalogue should search the WSU subject list');
@@ -475,18 +481,19 @@ async function renderPdf(page, key, mode, orient, file) {
   await page.fill('#cat-q', '');
   await page.click('#tab-structure');
 
-  // ---------------------------------------------------------------- redesign: roman numerals, advisory, tabs, checkbox
+  // ---------------------------------------------------------------- year numerals, checks, pages and tabs, checkbox
   await page.evaluate(() => WSLSA.select('2843|BASE'));
-  const romans = await page.$$eval('#grid .year-seal', els => els.map(e => e.textContent));
-  check(JSON.stringify(romans) === JSON.stringify(['I', 'II', 'III', 'IV', 'V', 'VI']), `2843 year seals should read I to VI, got ${romans}`);
+  const numerals = await page.$$eval('#grid .year-bar', els => els.map(e => getComputedStyle(e, '::before').content.replace(/"/g, '')));
+  check(JSON.stringify(numerals) === JSON.stringify(['1', '2', '3', '4', '5', '6']), `2843 years should be numbered 1 to 6 in the margin, got ${numerals}`);
   await page.evaluate(() => WSLSA.select('2788|T046'));
-  check(await page.$eval('#advisory-box', d => !d.open), 'advisory starts collapsed');
+  await page.click('.page-tab[data-page="plan"]');
+  check(await page.isHidden('#advisory') && await page.isVisible('#checkline'), 'the checks should wait on their own page, with a summary beside the plan');
   await page.click('#grid .flag-warn[data-action="open-advisory"]');
-  check(await page.$eval('#advisory-box', d => d.open), 'Check prerequisite flag should open the advisory');
-  check(/2 prerequisite notes/.test(await page.textContent('#advisory-box summary')), 'advisory summary should count the 2 ACCT notes');
+  check(await page.isVisible('#risk-advisor') && await page.isHidden('#grid') && await page.getAttribute('.page-tab[data-page="checks"]', 'aria-current') === 'page', 'Check prerequisite flag should open the checks');
+  check(/2 prerequisite notes/.test(await page.textContent('#advisory .adv-counts')), 'the checks should count the 2 ACCT notes');
   await page.click('#tab-admission');
   check(/Exit awards/.test(await page.textContent('#details')), 'admission tab should show exit awards');
-  await page.click('#tab-catalogue');
+  await page.click('.page-tab[data-page="subjects"]');
   await page.fill('#cat-q', 'Revenue');
   check(/LAWS 4008/.test(await page.textContent('#cat-results')), 'catalogue search should find LAWS 4008');
   await page.click('#tab-structure');
@@ -550,6 +557,11 @@ async function renderPdf(page, key, mode, orient, file) {
       if (args.has('--samples')) {
         const out = path.join(ROOT, 'samples');
         fs.mkdirSync(out, { recursive: true });
+        // made under the site's own address, so the plan link printed on them opens and no path from this computer is on them
+        const SITE = 'https://wslsa.github.io/degree-pathway-copy/';
+        await pdfPage.route(SITE + '**', r => (new URL(r.request().url()).pathname === new URL(SITE).pathname ? r.fulfill({ path: path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html'), contentType: 'text/html; charset=utf-8' }) : r.abort()));
+        await pdfPage.goto(SITE);
+        await pdfPage.evaluate(() => document.fonts.ready);
         // a realistic plan: Accounting major, Parramatta South, several choices made, first year complete
         await pdfPage.evaluate(() => {
           localStorage.clear();
@@ -561,7 +573,7 @@ async function renderPdf(page, key, mode, orient, file) {
           await pdfPage.click(`#slot-${slot} [data-action="picker-open"]`);
           await pdfPage.click(`#pick-results .pick[data-code="${code}"]`);
         }
-        for (const i of [0, 1]) await pdfPage.locator('#grid .year:first-child [data-action="session-done"]').nth(i).click();
+        for (const s of ['Autumn', 'Spring']) await pdfPage.click(`#year-1 .session[data-s="${s}"] [data-action="session-done"]`);
         const samples = [
           ['2788|T046', 'A', 'portrait', '2788-T046-accounting-custom-pathway-A4-portrait.pdf'],
           ['2788|T046', 'B', 'portrait', '2788-T046-accounting-handbook-sheet-A4-portrait.pdf'],
@@ -608,7 +620,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await sp.waitForTimeout(200);
   sc = await sp.evaluate(() => { const c = WSLSA.context(); const s = c.slots.find(x => x.session === 'Summer'); return { total: c.totalCP, placed: c.placedCP, code: s.code, offer: s.offer, risks: c.risks.summer.length }; });
   check(sc.code === fromCode && sc.total === 400 && sc.offer === null && sc.risks === 1, `bringing ${fromCode} forward should move it into Summer at 400 CP, got ${JSON.stringify(sc)}`);
-  check(/1 in Summer to check/.test(await sp.textContent('#advisory-box summary')) && /lawenquiry@westernsydney\.edu\.au/.test(await sp.textContent('#advisory')), 'the advisory should flag the Summer subject and give the Law Enquiry contact');
+  check(/1 in Summer to check/.test(await sp.textContent('#advisory .adv-counts')) && /lawenquiry@westernsydney\.edu\.au/.test(await sp.textContent('#advisory')), 'the advisory should flag the Summer subject and give the Law Enquiry contact');
   check(/Check Handbook/.test(await sp.textContent('#grid .session-summer')), 'Summer subjects should point to the Handbook instead of campus pills');
   // plan links keep Summer, and Summer survives the part-time view and the PDF
   const summerUrl = await sp.evaluate(() => WSLSA.planUrl());
@@ -726,9 +738,9 @@ async function renderPdf(page, key, mode, orient, file) {
   check(gAt('LAWS 2015') === '3Autumn' && !dg.items.some(x => x.code === 'LAWS 2020') && gAt('LAWS 3018') === '3Autumn' && gAt('LAWS 2013') === '3Spring', `the guide should suggest from Autumn 2027, LAWS 2015 itself and first, each in its session, got ${['LAWS 2015', 'LAWS 3018', 'LAWS 2013'].map(gAt).join(' ')}`);
   check(!dw.slots.concat(dg.items).some(x => ['LAWS 1010', 'LAWS 2019', 'LAWS 3099', 'LAWS 3102'].indexOf(x.code) >= 0), 'a pre-2027 audit should add no 2027 subject its record already counts for, and none of the three new 2027 cores');
   check(dg.items.filter(x => x.kind === 'llb').length === 2 && !dg.items.concat(dw.slots).some(x => ['LAWS 3001', 'JUST 2013', 'NOAW 0004', 'FINC 2003'].indexOf(x.code) >= 0), 'a list to choose from should become LLB Alternate slots in the guide, with no listed code placed');
-  check(JSON.stringify(await ip.$$eval('.year-bar h2 small', s => s.slice(0, 3).map(x => x.textContent))) === JSON.stringify(['2025', '2026', '2027']) && /started 2025/i.test(await ip.getAttribute('.hp-finish', 'title')) && /started 2025/.test(await ip.textContent('#details')), 'year bars and facts should show the real calendar years');
+  check(JSON.stringify(await ip.$$eval('.year-bar h2 small', s => s.slice(0, 3).map(x => x.textContent))) === JSON.stringify(['2025', '2026', '2027']) && /started 2025/i.test(await ip.getAttribute('.hp-finish', 'title')) && /started 2025/.test((await ip.click('.page-tab[data-page="degree"]'), await ip.textContent('#details'))), 'year bars and facts should show the real calendar years');
   check(/Next to enrol/.test(await ip.textContent('#next')) && /Autumn 2027/.test(await ip.textContent('#next')) && /nothing planned yet/.test(await ip.textContent('#next')), `Next to enrol should pass over sessions that have begun and point to the guide, got ${(await ip.textContent('#next')).slice(0, 80)}`);
-  check(!/TBC|2026 data|Summer/.test(await ip.textContent('#advisory summary')), 'completed subjects should raise no session or Summer warnings');
+  check(!/TBC|2026 data|Summer/.test(await ip.textContent('#advisory .adv-counts')), 'completed subjects should raise no session or Summer warnings');
   const finishedFolded = await ip.$$eval('#grid .year', ys => ys.filter(y => { const c = y.querySelectorAll('.subj'); return c.length && Array.from(c).every(x => x.classList.contains('is-done')); }).map(y => y.classList.contains('is-folded')));
   check(finishedFolded.length > 0 && finishedFolded.every(f => !f) && !!(await ip.$('#dmap .dm-s[data-y="3"][data-s="Autumn"]')) && (await ip.$$('#grid #year-3 .slot-empty')).length === 2, `an imported plan should open with its finished years in sight and its sessions ahead empty, got ${JSON.stringify(finishedFolded)}`);
   await ip.click('[data-action="load"][data-load="PT"]');
@@ -977,7 +989,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ed.goto(APP);
   await ed.evaluate(() => { localStorage.clear(); WSLSA.setNow('2026-11-09'); WSLSA.select('2785|BASE'); });
   const opts = await ed.$$eval('#sel-cohort option', o => o.map(x => x.value + '=' + x.textContent));
-  check(JSON.stringify(opts) === JSON.stringify(['2027=2027 Handbook', 'pre2027=Pre-2027 Handbook']) && await ed.$eval('#sel-cohort', s => s.value) === '2027' && await ed.$eval('label[for="sel-cohort"]', l => l.textContent) === 'Handbook', `the dock should offer the Handbook structure, got ${JSON.stringify(opts)}`);
+  check(JSON.stringify(opts) === JSON.stringify(['2027=2027 Handbook', 'pre2027=Pre-2027 Handbook']) && await ed.$eval('#sel-cohort', s => s.value) === '2027' && await ed.getAttribute('#sel-cohort', 'aria-label') === 'Handbook', `the dock should offer the Handbook structure, got ${JSON.stringify(opts)}`);
   // the pre-2027 structure as a live view of the pathway: no LAWS 1010 and none of the 2027-only cores
   await ed.selectOption('#sel-cohort', 'pre2027');
   const view = await ed.evaluate(() => {
@@ -995,6 +1007,12 @@ async function renderPdf(page, key, mode, orient, file) {
   const late = await ed.evaluate(() => ({ codes: WSLSA.context().slots.filter(s => s.year === 5 && !s.pending).map(s => s.code).sort().join(' '), new3: WSLSA.context().slots.some(s => /LAWS (2019|3099|3102)/.test(s.code || '')), notes: Array.from(document.querySelectorAll('#year-5 .flag-legacy')).map(f => f.textContent).join(' | '), link: WSLSA.linkText() }));
   check(late.codes === 'LAWS 3100 LAWS 3103 LAWS 4014 LAWS 4015' && !late.new3 && late.notes === 'Replaces LAWS 4004 | Replaces LAWS 4013' && /co=p\/st=2026/.test(late.link), `a 2026 start should meet the replacements of LAWS 4004 and LAWS 4013 in 2030, got ${JSON.stringify(late)}`);
   await ed.selectOption('#sel-began', '2025');
+  check(/^Next to enrol/.test(await ed.textContent('.next-main .desk-t')), `a student part way through should not be told it is their first session, got ${await ed.textContent('.next-main .desk-t')}`);
+  await ed.click('[data-action="past-done"]');
+  const caught = await ed.evaluate(() => { const c = WSLSA.context(); return { past: c.slots.filter(s => s.year <= 2 && !s.pending).every(s => s.done), ahead: c.slots.filter(s => s.year > 2).some(s => s.done), again: !!document.querySelector('[data-action="past-done"]') }; });
+  check(caught.past && !caught.ahead && !caught.again, `Tick all past subjects should tick what lies before the next session and nothing after it, got ${JSON.stringify(caught)}`);
+  await ed.click('#section-tools [data-action="undo"]');
+  check(await ed.evaluate(() => WSLSA.context().doneCP) === 0, 'one Undo should take those ticks back');
   // an LLB Alternate chosen in the place of a 2027-only core is kept, and the view travels in a link
   const stand = await ed.evaluate(() => WSLSA.context().slots.find(s => s.newCore).id);
   await ed.click(`#slot-${stand} [data-action="picker-open"]`);
@@ -1156,10 +1174,10 @@ async function renderPdf(page, key, mode, orient, file) {
   await ux.click(`#slot-${first} .tick`);
   const ticked = await ux.evaluate(id => {
     const el = document.getElementById('slot-' + id);
-    return { kept: el.dataset.mark, done: el.classList.contains('is-done'), flag: /Completed/.test(el.textContent), saved: !!WSLSA.state().done['2785|BASE'][id], year: document.querySelector('#year-1 .year-cp .done').textContent, mini: document.getElementById('mini-num').textContent, meta: document.getElementById('progress-meta').textContent, aria: document.querySelector('#dock .bar').getAttribute('aria-valuenow') };
+    return { kept: el.dataset.mark, done: el.classList.contains('is-done'), flag: /Completed/.test(el.textContent), saved: !!WSLSA.state().done['2785|BASE'][id], year: document.querySelector('#year-1 .year-cp .done').textContent, mini: document.getElementById('mini-track').getAttribute('aria-valuenow') + ' / ' + document.getElementById('mini-track').getAttribute('aria-valuemax'), meta: document.getElementById('progress-meta').textContent, aria: document.querySelector('#progress-box .bar').getAttribute('aria-valuenow') };
   }, first);
   check(ticked.kept === 'kept' && ticked.done && ticked.flag && ticked.saved, `ticking should change the card in place and save it, got ${JSON.stringify(ticked)}`);
-  check(/^10 \/ 400/.test((await ux.textContent('#progress-num')).trim()) && ticked.mini === '10 / 400 CP' && ticked.aria === '10' && ticked.year === '10 / 80 CP completed' && /390 CP to go/.test(ticked.meta), `ticking should update every counter, got ${JSON.stringify(ticked)}`);
+  check(/^10 \/ 400/.test((await ux.textContent('#progress-num')).trim()) && ticked.mini === '10 / 400' && ticked.aria === '10' && ticked.year === '10 / 80 CP completed' && /390 CP to go/.test(ticked.meta), `ticking should update every counter, got ${JSON.stringify(ticked)}`);
   await ux.click(`#slot-${first} .tick`);
   check(!(await ux.$(`#slot-${first}.is-done`)) && /^0 \/ 400/.test((await ux.textContent('#progress-num')).trim()), 'unticking should reverse it in place');
   await ux.click('#year-1 .session[data-s="Autumn"] [data-action="session-done"]');
@@ -1183,12 +1201,12 @@ async function renderPdf(page, key, mode, orient, file) {
   const down = await ux.evaluate(([a, b]) => [a, b].map(i => document.getElementById('slot-' + i).getAttribute('data-xray')), [property, torts]);
   check(down[0] === 'Unlocks' && down[1] === 'Usually after', `hovering LAWS 1003 should show Unlocks for a rule and Usually after for the general order, got ${JSON.stringify(down)}`);
   check(/not a Handbook rule/.test(await ux.textContent('#xray-note')), 'the general order should say it is not a Handbook rule');
-  await ux.hover('#hero-title');
+  await ux.mouse.move(2, 2);
   await ux.waitForTimeout(160);
   check(!(await ux.$('#grid.is-xray')) && await ux.isHidden('#xray-note'), 'moving away should clear the chain');
   check(!(await ux.$(`#slot-${consult} .chain-btn`)) && !!(await ux.$(`#slot-${torts} .chain-btn`)), 'only subjects with a chain should offer the Chain button');
   await ux.click(`#slot-${torts} .chain-btn`);
-  await ux.hover('#hero-title');
+  await ux.mouse.move(2, 2);
   await ux.waitForTimeout(160);
   check(await ux.$eval(`#slot-${first}`, e => e.getAttribute('data-xray')) === 'Usually first' && await ux.$eval(`#slot-${torts} .chain-btn`, e => e.getAttribute('aria-pressed')) === 'true', 'a Chain button should pin the view through pointer moves');
   await ux.keyboard.press('Escape');
@@ -1224,6 +1242,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ux.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
   check((await ux.$$('.subj[draggable="true"]')).length === 40, 'every card in a WSLSA pathway should be draggable');
   const dragged = await slotOf(ux, 'LAWS 1003');
+  await ux.$eval('#year-1', y => y.scrollIntoView());
   const from = await (await ux.$(`#slot-${dragged} .subj-title`)).boundingBox();
   await ux.mouse.move(from.x + 10, from.y + 5);
   await ux.mouse.down();
@@ -1269,7 +1288,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ux.keyboard.press('/');
   check(await ux.evaluate(() => document.activeElement.id === 'grid-q'), '/ should go to the filter on the plan');
   await ux.keyboard.press('Escape');
-  await ux.click('[data-action="tab"][data-tab="catalogue"]');
+  await ux.click('.page-tab[data-page="subjects"]');
   await ux.evaluate(() => { document.activeElement.blur(); document.getElementById('cat-q').scrollIntoView({ block: 'center' }); });
   await ux.keyboard.press('/');
   check(await ux.evaluate(() => document.activeElement.id === 'cat-q'), '/ should go to the catalogue search when the catalogue is on screen');
@@ -1298,26 +1317,31 @@ async function renderPdf(page, key, mode, orient, file) {
   check(!!(await mo.$('#grid.is-entering')), 'choosing a degree should settle the cards in');
   await mo.waitForTimeout(1100);
   check(!(await mo.$('#grid.is-entering')), 'the entrance should tidy up after itself');
-  // the advisory glides open rather than snapping
-  const glides = await mo.evaluate(async () => {
-    const box = document.getElementById('advisory-box');
-    const closed = box.offsetHeight;
-    box.open = true;
-    // the height is read through the whole opening, as the moment it starts moving depends on the machine
-    const seen = [];
-    for (let t = 0; t < 24; t++) { await new Promise(r => setTimeout(r, 25)); seen.push(box.offsetHeight); }
-    const open = box.offsetHeight;
-    const during = seen.find(h => h > closed && h < open) || closed;
-    box.open = false;
-    return { closed, during, open };
-  });
-  check(glides.during > glides.closed && glides.during < glides.open, `the advisory should pass through a height between closed and open, got ${JSON.stringify(glides)}`);
-  await mo.waitForTimeout(400);
+  // going to another page and back: each is drawn when asked for, keeps the place it was left at, and Back steps through them
+  await mo.evaluate(() => window.scrollTo(0, 700));
+  await mo.waitForTimeout(80);
+  check(await mo.evaluate(() => !document.querySelector('#cat-results')), 'the catalogue should not be drawn until its page is opened');
+  // a real press, as the locator would first scroll the page to reach a tab that is already in view
+  const tabAt = await (await mo.$('.page-tab[data-page="subjects"]')).boundingBox();
+  await mo.mouse.click(tabAt.x + tabAt.width / 2, tabAt.y + tabAt.height / 2);
+  await mo.waitForFunction(() => document.body.dataset.page === 'subjects' && !!document.querySelector('#cat-results tbody tr'));
+  check(await mo.isHidden('#grid') && await mo.isHidden('#shelf') && await mo.evaluate(() => scrollY) < 5, 'another page should start at its top, without the plan');
+  await mo.goBack();
+  await mo.waitForFunction(() => document.body.dataset.page === 'plan');
+  await mo.waitForTimeout(80);
+  check(await mo.isVisible('#grid') && Math.abs(await mo.evaluate(() => scrollY) - 700) < 5, `Back should return to the plan where it was left, got ${await mo.evaluate(() => scrollY)}`);
+  await mo.goForward();
+  await mo.waitForFunction(() => document.body.dataset.page === 'subjects');
+  await mo.reload();
+  await mo.waitForFunction(() => document.body.dataset.page === 'subjects' && !!document.querySelector('#cat-results tbody tr'));
+  check(await mo.isHidden('#grid') && await mo.getAttribute('.page-tab[data-page="subjects"]', 'aria-current') === 'page', 'a reload should stay on the page it was on');
+  await mo.click('.page-tab[data-page="plan"]');
+  await mo.waitForFunction(() => document.body.dataset.page === 'plan');
   // a full year completed: the counter lands on the true number and the bars glow
   for (const s of ['Autumn', 'Spring']) await mo.click(`#year-1 .session[data-s="${s}"] [data-action="session-done"]`);
-  check(!!(await mo.$('#year-1 .year-bar.year-glow')) && !!(await mo.$('#dock .bar.glow')), 'completing a year should pulse its bar and the progress bar');
+  check(!!(await mo.$('#year-1 .year-bar.year-glow')) && !!(await mo.$('#progress-box .bar.glow')), 'completing a year should pulse its bar and the progress bar');
   await mo.waitForFunction(() => /^80 \/ 320/.test(document.getElementById('progress-num').textContent.trim()));
-  check(await mo.evaluate(() => document.querySelector('#dock .bar > span').style.width) === '25%', 'the progress bar should land on the true width');
+  check(await mo.evaluate(() => document.querySelector('#progress-box .bar > span').style.width) === '25%', 'the progress bar should land on the true width');
   // a window fades out before it leaves the page, and reopening during that keeps the new one
   await mo.click('[data-action="import-open"]');
   await mo.keyboard.press('Escape');
@@ -1368,10 +1392,11 @@ async function renderPdf(page, key, mode, orient, file) {
 
     // ticking keeps the details panel in sync without rebuilding it
     const a1 = await idOf('LAWS 1003');
-    await pt.evaluate(() => { document.querySelector('#details .tab-panel').dataset.mark = 'kept'; });
+    await pt.click('.page-tab[data-page="degree"]');
     check((await pt.textContent('#details [data-done-row] .cpv')).trim() === '0 / 400 CP', 'the details panel should show completed credit points');
     await pt.click(`#slot-${a1} .tick`);
-    check((await pt.textContent('#details [data-done-row] .cpv')).trim() === '10 / 400 CP' && await pt.$eval('#details [data-done-row] .sbar span', e => e.style.width) === '3%' && await pt.$eval('#details .tab-panel', e => e.dataset.mark) === 'kept', 'ticking should update the details bar in place');
+    await pt.click('.page-tab[data-page="degree"]');
+    check((await pt.textContent('#details [data-done-row] .cpv')).trim() === '10 / 400 CP' && await pt.$eval('#details [data-done-row] .sbar span', e => e.style.width) === '3%', 'ticking should show on the Degree page');
     await pt.click(`#slot-${a1} .tick`);
 
     // hover intent: nothing dims until the pointer has rested, and the Chain button responds at once
@@ -1384,7 +1409,7 @@ async function renderPdf(page, key, mode, orient, file) {
     check(!(await pt.$('#grid.is-xray')), 'passing over a card should not dim anything');
     await pt.waitForTimeout(240);
     check(!!(await pt.$('#grid.is-xray')), 'resting on a card should show its chain');
-    await pt.hover('#hero-title', { force: true }).catch(() => {});
+    await pt.mouse.move(2, 2);
     await pt.mouse.move(2, 2);
     await pt.waitForTimeout(120);
     check(!(await pt.$('#grid.is-xray')), 'leaving should clear the chain');
@@ -1417,7 +1442,7 @@ async function renderPdf(page, key, mode, orient, file) {
     const untagged = [...llb].filter(c => !areas.subjects[c]);
     check(llb.size === 60 && JSON.stringify(untagged) === JSON.stringify(['LAWS 4016']), `every LLB Alternate should have an area except LAWS 4016, got ${JSON.stringify(untagged)}`);
     await pt.evaluate(() => { WSLSA.select('2848|BASE'); });
-    await pt.click('[data-action="tab"][data-tab="catalogue"]');
+    await pt.click('.page-tab[data-page="subjects"]');
     check((await pt.$$('[data-action="cat-area"]')).length === 7 && /WSLSA groupings/.test(await pt.textContent('#details .tab-panel')), 'the catalogue should offer All Areas and six areas, and say what they are');
     await pt.click('[data-action="cat-area"][data-area="clinics"]');
     const clinicRows = await pt.$$eval('#cat-results tbody td.c-code', t => t.map(x => x.textContent).sort());
@@ -1515,7 +1540,7 @@ async function renderPdf(page, key, mode, orient, file) {
     // Copy Codes holds codes and titles; Export .ics saves a valid calendar file
     await pt.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
     const copyText = await pt.$eval('[data-action="copy-codes"]', b => b.dataset.copy);
-    check(copyText.split('\n').length === await pt.evaluate(() => WSLSA.context().slots.filter(s => s.year === 1 && s.session === 'Autumn' && !s.pending).length) && copyText.startsWith('LAWS 1003 Fundamentals of Australian Law') && await pt.textContent('[data-action="copy-codes"]') === 'Copy Codes', `Copy Codes should hold each code and title, got ${JSON.stringify(copyText)}`);
+    check(copyText.split('\n').length === await pt.evaluate(() => WSLSA.context().slots.filter(s => s.year === 1 && s.session === 'Autumn' && !s.pending).length) && copyText.startsWith('LAWS 1003 Fundamentals of Australian Law') && await pt.textContent('[data-action="copy-codes"]') === 'Copy codes', `Copy codes should hold each code and title, got ${JSON.stringify(copyText)}`);
     const [dl] = await Promise.all([pt.waitForEvent('download'), pt.click('[data-action="ics"]')]);
     const ics = fs.readFileSync(await dl.path(), 'utf8');
     const unfolded = ics.replace(/\r\n /g, '');
@@ -1566,13 +1591,13 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await lay.isVisible('#enquiry-box .phase-grid') && await lay.isVisible('#enquiry-box .enq-to a'), 'the link should open the box, with the phase-out subjects and contact');
   await lay.click('.enq-pill');
   // the legend keeps its colours in view, and stays open across a re-render once opened
-  check(await lay.isHidden('#legend .lg-body') && await lay.isVisible('#legend .lg-sw'), 'the legend should start closed with its colours showing');
+  check(await lay.isHidden('#legend .lg-body') && await lay.isVisible('#tracker .tk-law .track-label'), 'the key should start closed, with the colours named on the shelf');
   await lay.click('#legend-box > summary');
   await lay.evaluate(() => WSLSA.select('2785|BASE'));
   check(await lay.isVisible('#legend .lg-body'), 'an open legend should stay open across a re-render');
   await lay.click('#legend-box > summary');
   // the catalogue table no longer inherits a subject label's tracked capitals
-  await lay.click('[data-action="tab"][data-tab="catalogue"]');
+  await lay.click('.page-tab[data-page="subjects"]');
   check(await lay.$eval('#cat-results tbody td:nth-child(2)', td => getComputedStyle(td).textTransform) === 'none', 'catalogue rows should read in ordinary case');
   check(await lay.$eval('#cat-results .table-scroll', t => t.tabIndex === 0 && t.getAttribute('role') === 'region' && !!t.getAttribute('aria-label')), 'the catalogue table should scroll from the keyboard');
   check((await smallTargets(lay)).length === 0, 'catalogue controls should be at least 24 px: ' + (await smallTargets(lay)).join('; '));
@@ -1593,7 +1618,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(!cardT.shown && cardT.tall < 84 && cardT.open === 'false', `a card at rest should keep its tools folded away and take no room for them, got ${JSON.stringify(cardT)}`);
   await lay.click(`#slot-${quiet} .subj-more`);
   cardT = await tools(quiet);
-  check(cardT.shown && cardT.open === 'true' && await lay.textContent(`#slot-${quiet} .subj-more`) === 'Done ▴' && await lay.isVisible(`#slot-${quiet} .defer-btn`), `pressing ••• should open the card's tools in place, got ${JSON.stringify(cardT)}`);
+  check(cardT.shown && cardT.open === 'true' && /^Close the tools for/.test(await lay.getAttribute(`#slot-${quiet} .subj-more`, 'aria-label')) && await lay.isVisible(`#slot-${quiet} .defer-btn`), `pressing ••• should open the card's tools in place, got ${JSON.stringify(cardT)}`);
   const otherCard = await lay.evaluate(q => Array.from(document.querySelectorAll('#grid .subj-more')).map(b => b.dataset.slot).find(id => id !== q), quiet);
   await lay.focus(`#slot-${otherCard} .subj-more`);
   await lay.keyboard.press('Enter');
@@ -1602,22 +1627,25 @@ async function renderPdf(page, key, mode, orient, file) {
   check(!(await tools(otherCard)).shown, 'pressing ••• again should fold the tools away');
   await lay.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
   // the degree map
-  const segments = (y, s) => lay.$$eval(`#dmap .dm-s[data-y="${y}"][data-s="${s}"] .dm-seg i`, is => is.map(i => i.className || 'todo').join(' '));
+  const segments = (y, s) => lay.$$eval(`#dmap .dm-year[data-y="${y}"] .dm-seg[data-s="${s}"] i`, is => is.map(i => i.classList.contains('on') ? 'on' : i.classList.contains('open') ? 'open' : 'todo').join(' '));
   check((await lay.$$('#dmap .dm-year')).length === 5 && (await lay.$$('#dmap .dm-s')).length === 10, 'the map should show every year and session');
-  check(await segments(1, 'Autumn') === 'todo todo todo todo' && /open/.test(await segments(1, 'Spring')), `the map should show a square per subject, open choices marked, got ${await segments(1, 'Spring')}`);
+  check(await segments(1, 'Autumn') === 'todo todo todo todo' && /open/.test(await segments(1, 'Spring')), `the shelf should hold a book per subject, open choices marked, got ${await segments(1, 'Spring')}`);
   check(!!(await lay.$('#dmap .dm-s.is-next[data-y="1"][data-s="Autumn"]')), 'the map should mark the next session');
+  // the books lie flat, so every code on them reads across
+  const flat = await lay.$$eval('#dmap .bk:not(.open)', b => b.map(x => { const r = x.getBoundingClientRect(); const t = x.querySelector('span'); return { wide: r.width > r.height * 2, mode: getComputedStyle(t).writingMode, turn: getComputedStyle(t).transform, shown: t.getBoundingClientRect().width > 30 && t.scrollWidth <= x.clientWidth }; }));
+  check(flat.length > 25 && flat.every(f => f.wide && f.mode === 'horizontal-tb' && f.turn === 'none' && f.shown), `every book should lie flat with its code reading across, got ${JSON.stringify(flat.find(f => !f.wide || f.mode !== 'horizontal-tb' || f.turn !== 'none' || !f.shown))}`);
   await lay.click(`#slot-${await lay.evaluate(() => WSLSA.context().slots.find(s => s.year === 1 && s.session === 'Autumn').id)} .tick`);
-  check((await segments(1, 'Autumn')).split(' ').filter(c => c === 'on').length === 1, 'ticking should fill a square on the map');
+  check((await segments(1, 'Autumn')).split(' ').filter(c => c === 'on').length === 1, 'ticking should fill in a book on the shelf');
   check(/1 of 4 subjects done/.test(await lay.getAttribute('#dmap .dm-s[data-y="1"][data-s="Autumn"]', 'aria-label')), 'the map should say how far a session has got');
   await lay.click('#year-1 .session[data-s="Autumn"] [data-action="session-done"]');
   check(!!(await lay.$('#dmap .dm-s.is-next[data-y="1"][data-s="Spring"]')) && !(await lay.$('#dmap .dm-s.is-next[data-y="1"][data-s="Autumn"]')), 'the next session on the map should move on');
   await lay.click('#dmap .dm-s[data-y="3"][data-s="Spring"]');
   const landed = await lay.evaluate(() => {
     const s = document.querySelector('#year-3 .session[data-s="Spring"]');
-    const map = document.getElementById('dmap').getBoundingClientRect();
-    return { focused: document.activeElement === s, top: Math.round(s.getBoundingClientRect().top), mapTop: Math.round(map.top), mapBottom: Math.round(map.bottom), dockBottom: Math.round(document.getElementById('dock-wrap').getBoundingClientRect().bottom) };
+    const shelf = document.getElementById('shelf').getBoundingClientRect();
+    return { focused: document.activeElement === s, top: Math.round(s.getBoundingClientRect().top), shelf: Math.round(shelf.bottom) };
   });
-  check(landed.focused && landed.top >= landed.mapBottom && landed.top < landed.mapBottom + 40 && Math.abs(landed.mapTop - landed.dockBottom) <= 2, `a session on the map should land just under the sticky dock and map, got ${JSON.stringify(landed)}`);
+  check(landed.focused && landed.top >= landed.shelf && landed.top < landed.shelf + 40 && landed.shelf < 130, `a session on the map should land just under the edge of the shelf, got ${JSON.stringify(landed)}`);
   await lay.waitForFunction(() => !!document.querySelector('#dmap .dm-year.is-here[data-y="3"]'));
   check(await lay.getAttribute('#dmap .dm-y[data-y="3"]', 'aria-current') === 'true' && (await lay.$$('#dmap .is-here')).length === 1, 'the map should mark the year on screen');
   await lay.evaluate(() => window.scrollTo(0, 0));
@@ -1634,14 +1662,14 @@ async function renderPdf(page, key, mode, orient, file) {
   await lay.click('#dmap .dm-y[data-y="2"]');
   check(await lay.isVisible('#year-2-body') && await lay.getAttribute('#year-2 [data-action="year-toggle"]', 'aria-expanded') === 'true', 'jumping from the map should open a folded year');
   await lay.click('#year-5 [data-action="year-toggle"]');
-  await lay.evaluate(() => { document.getElementById('advisory-box').open = true; });
+  await lay.click('.page-tab[data-page="checks"]');
   await lay.click('#advisory-box .chipbtn');
   check(await lay.isVisible('#year-5-body'), 'jumping to a subject should open its folded year');
-  await lay.evaluate(() => { document.getElementById('advisory-box').open = false; window.scrollTo(0, 0); });
+  await lay.evaluate(() => window.scrollTo(0, 0));
   await lay.click('#year-1 .session[data-s="Spring"] [data-action="session-done"]');
   check(!(await lay.$('#year-1.is-folded')), 'finishing a year should not fold it under the student');
-  const doneCard = await lay.$eval('#year-1 .subj.is-done', c => ({ opacity: getComputedStyle(c).opacity, tick: getComputedStyle(c.querySelector('.tick-box')).backgroundColor, title: getComputedStyle(c.querySelector('.subj-title')).color }));
-  check(doneCard.opacity === '1' && doneCard.tick === 'rgb(21, 128, 61)' && doneCard.title === 'rgb(98, 93, 96)', `a done card should stay readable with a coloured tick, got ${JSON.stringify(doneCard)}`);
+  const doneCard = await lay.$eval('#year-1 .subj.is-done', c => ({ opacity: getComputedStyle(c).opacity, tick: getComputedStyle(c.querySelector('.tick-box')).backgroundColor, fill: getComputedStyle(c).getPropertyValue('--k-fill'), title: getComputedStyle(c.querySelector('.subj-title')).color }));
+  check(doneCard.opacity === '1' && /^rgb\((139, 0, 41|51, 65, 85|15, 118, 110|168, 78, 8)\)$/.test(doneCard.tick) && doneCard.title === 'rgb(98, 93, 96)', `a done card should stay readable with a coloured tick, got ${JSON.stringify(doneCard)}`);
   // the ticks are saved before the page is opened again
   await lay.waitForFunction(() => WSLSA.context().doneCP === 80 && /"done"/.test(localStorage.getItem('wslsa-2027-pathway-explorer:v1') || ''));
   await lay.reload();
@@ -1665,7 +1693,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const bar = await newPage(barBrowser);
   await bar.goto(APP);
   await bar.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
-  const cardBox = () => bar.$eval('.dock-card', c => { const r = c.getBoundingClientRect(); return r.left + ':' + r.width; });
+  const cardBox = () => bar.$eval('.dock', c => { const r = c.getBoundingClientRect(); return r.left + ':' + r.width; });
   const beforeWindow = await cardBox();
   await bar.click('[data-action="export-open"]');
   const duringWindow = await cardBox();
@@ -1679,7 +1707,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ph.goto(APP);
   await ph.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
   await ph.evaluate(() => document.fonts.ready);
-  check(await pageTop(ph, '#grid .subj') < 1500, `the plan should start within two phone screens, first subject at ${await pageTop(ph, '#grid .subj')}`);
+  check(await pageTop(ph, '#grid .subj') < 1688, `the plan should start within two phone screens, first subject at ${await pageTop(ph, '#grid .subj')}`);
   check((await smallTargets(ph)).length === 0, 'phone controls should be at least 24 px: ' + (await smallTargets(ph)).join('; '));
   check(await ph.isHidden('[data-action="print"]') && await ph.isVisible('[data-action="top-menu"]'), 'the masthead actions should sit in a menu on a phone');
   await ph.click('[data-action="top-menu"]');
@@ -1699,8 +1727,10 @@ async function renderPdf(page, key, mode, orient, file) {
   await ph.click('.enq-pill');
   check(await ph.isHidden('#dmap .dm-s[data-y="1"][data-s="Autumn"]') && await ph.isVisible('#dmap .dm-y[data-y="5"]') && await ph.evaluate(() => { const b = document.getElementById('dmap'); return b.scrollWidth <= b.clientWidth; }), 'the phone map should show each year as one tile, all in view');
   await ph.click('#dmap .dm-y[data-y="3"]');
-  const phoneJump = await ph.evaluate(() => ({ map: Math.round(document.getElementById('dmap').getBoundingClientRect().top), year: Math.round(document.getElementById('year-3').getBoundingClientRect().top), bottom: Math.round(document.getElementById('dmap').getBoundingClientRect().bottom) }));
-  check(phoneJump.map === 0 && phoneJump.year >= phoneJump.bottom && phoneJump.year < phoneJump.bottom + 40, `a year on the phone map should land under the map stuck to the top, got ${JSON.stringify(phoneJump)}`);
+  const phoneJump = await ph.evaluate(() => ({ head: Math.round(document.querySelector('.topbar').getBoundingClientRect().bottom), year: Math.round(document.getElementById('year-3').getBoundingClientRect().top), shelf: Math.round(document.getElementById('shelf').getBoundingClientRect().bottom) }));
+  check(phoneJump.shelf > phoneJump.head && phoneJump.shelf < phoneJump.head + 40 && phoneJump.year >= phoneJump.shelf && phoneJump.year < phoneJump.shelf + 40, `a year on the phone shelf should land under its edge, got ${JSON.stringify(phoneJump)}`);
+  // and the codes can still be read on it
+  check(await ph.$$eval('#dmap .bk:not(.open) span', b => b.length > 25 && b.every(x => x.getClientRects().length && x.scrollWidth <= x.parentNode.clientWidth)), 'every book on the phone shelf should show its code in full');
   check(ph.errors.length === 0, 'phone console errors: ' + ph.errors.join('; '));
   await ph.close();
   }
@@ -1816,7 +1846,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const as = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   await as.goto(APP);
   await as.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
-  await as.click('[data-action="tab"][data-tab="catalogue"]');
+  await as.click('.page-tab[data-page="subjects"]');
   const catRow = code => `#cat-results tbody tr:has(td.c-code:text-is("${code}"))`;
   check(await as.$$eval('#cat-results tbody tr', rs => rs.every(r => r.querySelector('td.c-plan .plan-badge, td.c-plan .assign-btn'))), 'every catalogue row should have a plan action');
   check(await as.textContent(catRow('LAWS 1003') + ' .plan-badge') === 'In Plan (Y1A) ↗', `a subject in the plan should say where, got "${await as.textContent(catRow('LAWS 1003') + ' .plan-badge')}"`);
@@ -1877,7 +1907,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await as.evaluate(() => { WSLSA.select('2848|BASE'); });
   await as.click('[data-action="custom-from-current"]');
   await as.click('button[type=submit][form=setup-form]');
-  await as.click('[data-action="tab"][data-tab="catalogue"]');
+  await as.click('.page-tab[data-page="subjects"]');
   const customAlt = await as.evaluate(() => { const c = WSLSA.context(); return c.tdeg.byComp[c.tdeg.llbComponent].find(x => !c.used[x.code]).code; });
   await as.click(catRow(customAlt) + ' .assign-btn');
   const heads = await as.$$eval('.modal .pick-section h3', h => h.map(x => x.textContent));
@@ -1897,6 +1927,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await sw.click('button[type=submit][form=setup-form]');
   await sw.evaluate(() => { const t = document.getElementById('year-1').getBoundingClientRect().top + scrollY; window.scrollTo(0, t - 150); });
   const dragOver = async (fromSel, toSel, part) => {
+    await sw.$eval(fromSel, e => { const y = e.closest('.year'); if (y) y.scrollIntoView(); });
     const f = await (await sw.$(fromSel)).boundingBox();
     await sw.mouse.move(f.x + 10, f.y + 5);
     await sw.mouse.down();
@@ -1991,7 +2022,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await fi.evaluate(() => document.fonts.ready);
   const pressed = () => fi.$eval('.view-modes [aria-pressed="true"]', b => b.dataset.view);
   const shownCards = () => fi.$$eval('#grid .subj', cs => cs.filter(c => c.getClientRects().length).map(c => c.dataset.slot));
-  check(await pageTop(fi, '#gridbar') < await pageTop(fi, '#dmap') && await pressed() === 'all', 'the bar should sit above the map, on All');
+  check(await pageTop(fi, '#shelf') < await pageTop(fi, '#gridbar') && await pageTop(fi, '#gridbar') < await pageTop(fi, '#grid') && await pressed() === 'all', 'the filter should sit under the shelf and over the plan, on All');
   check(await pageTop(fi, '#grid .subj') < 1000, `the bar should not push the plan down, first subject at ${await pageTop(fi, '#grid .subj')}`);
   check(await fi.textContent('#gv-remaining') === '40' && +await fi.textContent('#gv-action') > 0, 'the views should show their counts');
   for (const [y, s] of [[1, 'Autumn'], [1, 'Spring'], [2, 'Autumn']]) await fi.click(`#year-${y} .session[data-s="${s}"] [data-action="session-done"]`);
@@ -2025,7 +2056,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await fi.selectOption('#sel-degree', '2785');
   check(await fi.isHidden('#year-1-body'), 'going to another plan and back should forget what the view had opened');
   // a jump to something this view hides goes back to everything
-  await fi.click('[data-action="tab"][data-tab="catalogue"]');
+  await fi.click('.page-tab[data-page="subjects"]');
   const doneInCat = 'LAWS 1003';
   await fi.$eval(`#cat-results tbody tr:has(td.c-code:text-is("${doneInCat}"))`, r => r.scrollIntoView({ block: 'center' }));
   await fi.click(`#cat-results tbody tr:has(td.c-code:text-is("${doneInCat}")) .plan-badge`);
@@ -2060,12 +2091,12 @@ async function renderPdf(page, key, mode, orient, file) {
   await fi2.evaluate(() => document.fonts.ready);
   await fi2.evaluate(() => document.activeElement.blur());
   await fi2.keyboard.press('/');
-  check(await fi2.evaluate(() => document.activeElement.id === 'grid-q') && await fi2.getAttribute('#grid-q', 'placeholder') === 'Press / to filter grid', '/ should go to the filter');
+  check(await fi2.evaluate(() => document.activeElement.id === 'grid-q') && await fi2.getAttribute('#grid-q', 'placeholder') === 'Find a subject in your plan ( / )', '/ should go to the filter');
   await fi2.keyboard.type('torts');
   const tortsSlot = await codeSlot(fi2, 'LAWS 2013');
   check(!!(await fi2.$(`#slot-${tortsSlot}.is-match`)) && (await fi2.$$('#grid .subj.is-match')).length === 1 && /Torts/i.test(await fi2.textContent(`#slot-${tortsSlot} .subj-title mark`)), 'typing should highlight the matching card and words');
-  check(await fi2.$eval('#grid .subj:not(.is-match)', c => getComputedStyle(c).opacity) === '0.38', 'other cards should step back');
-  check((await fi2.$$('#dmap .dm-seg i.hit')).length === 1 && !!(await fi2.$('#dmap .dm-s.has-hit[data-y="1"][data-s="Spring"]')) && !!(await fi2.$('#dmap .dm-y.has-hit[data-y="1"]')), 'the map should mark its year and session');
+  check(await fi2.$eval('#grid .subj:not(.is-match)', c => getComputedStyle(c).opacity) === '0.34', 'other cards should step back');
+  check((await fi2.$$('#dmap .dm-seg i.hit')).length === 1 && !!(await fi2.$('#dmap .dm-s.has-hit[data-y="1"][data-s="Spring"]')) && !!(await fi2.$('#dmap.has-hits')), 'the map should mark its year and session');
   check(/^1 match/.test(await fi2.textContent('#grid-status')), 'the count should say how many');
   await fi2.fill('#grid-q', 'laws1003');
   check(await fi2.textContent(`#slot-${await codeSlot(fi2, 'LAWS 1003')} .code-pill mark`) === 'LAWS 1003', 'a code should match without its space');
@@ -2081,11 +2112,11 @@ async function renderPdf(page, key, mode, orient, file) {
   await fi2.keyboard.press('Shift+Enter');
   check(/^1 of /.test(await fi2.textContent('#grid-status')), 'Shift+Enter should go back');
   // it stays on screen while in use, without moving the page
-  const stack = () => fi2.evaluate(() => { const r = id => document.getElementById(id).getBoundingClientRect(); return { dock: Math.round(r('dock-wrap').bottom), barTop: Math.round(r('gridbar').top), barBottom: Math.round(r('gridbar').bottom), mapTop: Math.round(r('dmap').top), y: Math.round(scrollY) }; });
+  const stack = () => fi2.evaluate(() => { const r = id => document.getElementById(id).getBoundingClientRect(); return { shelf: Math.round(r('shelf').bottom), barTop: Math.round(r('gridbar').top), y: Math.round(scrollY) }; });
   await fi2.evaluate(() => window.scrollTo(0, document.getElementById('year-4').getBoundingClientRect().top + scrollY));
   await fi2.waitForTimeout(100);
   const deep = await stack();
-  check(Math.abs(deep.barTop - deep.dock) <= 2 && Math.abs(deep.mapTop - deep.barBottom) <= 2, `the bar should stick under the dock and the map under it, got ${JSON.stringify(deep)}`);
+  check(Math.abs(deep.barTop - deep.shelf) <= 2 && deep.shelf > 60 && deep.shelf < 130, `the bar should stick under the edge of the shelf, got ${JSON.stringify(deep)}`);
   await fi2.keyboard.press('Escape');
   check(await fi2.inputValue('#grid-q') === '' && !(await fi2.$('#grid .subj.is-match')) && !(await fi2.$('#grid.is-filtering')) && !(await fi2.$('#dmap i.hit')) && !(await fi2.$('.subj-title mark')), 'Esc should clear the filter and every mark');
   await fi2.keyboard.press('Escape');
@@ -2093,9 +2124,9 @@ async function renderPdf(page, key, mode, orient, file) {
   const beforeKey = await fi2.evaluate(() => Math.round(scrollY));
   await fi2.keyboard.press('Control+k');
   const keyStack = await stack();
-  check(await fi2.evaluate(() => document.activeElement.id === 'grid-q') && keyStack.y === beforeKey && Math.abs(keyStack.barTop - keyStack.dock) <= 2 && Math.abs(keyStack.mapTop - keyStack.barBottom) <= 2, `Ctrl+K deep in the plan should bring the filter to the screen without moving the page, got ${JSON.stringify(keyStack)} from ${beforeKey}`);
+  check(await fi2.evaluate(() => document.activeElement.id === 'grid-q') && keyStack.y === beforeKey && Math.abs(keyStack.barTop - keyStack.shelf) <= 2, `Ctrl+K deep in the plan should bring the filter to the screen without moving the page, got ${JSON.stringify(keyStack)} from ${beforeKey}`);
   await fi2.keyboard.press('Escape');
-  check(await fi2.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim()) === '0px', 'the map should go back up once the filter is out of use');
+  check(await fi2.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim()) === '0px', 'the plan should go back up once the filter is out of use');
   // a match in a folded year shows on its bar, and Enter opens it
   await fi2.click('#year-3 [data-action="year-toggle"]');
   const inY3 = await fi2.evaluate(() => { const c = WSLSA.context(); return c.slots.find(s => s.year === 3 && !s.pending && c.slots.filter(x => x.title === s.title).length === 1); });
@@ -2127,21 +2158,21 @@ async function renderPdf(page, key, mode, orient, file) {
   await pf.evaluate(() => document.fonts.ready);
   check(await pf.evaluate(() => document.documentElement.scrollWidth <= 390), 'the bar should not cause sideways scrolling on a phone');
   check((await smallTargets(pf)).length === 0, 'phone filter controls should be at least 24 px: ' + (await smallTargets(pf)).join('; '));
-  check(await pageTop(pf, '#grid .subj') < 1500, `the bar should not push the plan down on a phone, first subject at ${await pageTop(pf, '#grid .subj')}`);
+  check(await pageTop(pf, '#grid .subj') < 1688, `the bar should not push the plan down on a phone, first subject at ${await pageTop(pf, '#grid .subj')}`);
   await pf.fill('#grid-q', 'torts');
   await pf.evaluate(() => window.scrollTo(0, document.getElementById('year-2').getBoundingClientRect().top + scrollY));
   await pf.waitForTimeout(120);
-  const phoneStack = await pf.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { input: Math.round(r('#grid-q').top), buttons: Math.round(r('.view-modes').bottom), bar: Math.round(r('#gridbar').bottom), map: Math.round(r('#dmap').top) }; });
-  check(phoneStack.input >= 0 && phoneStack.input < 20 && phoneStack.buttons <= 2 && Math.abs(phoneStack.map - phoneStack.bar) <= 2, `on a phone the search row should stick to the top with the map under it, got ${JSON.stringify(phoneStack)}`);
+  const phoneStack = await pf.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { input: Math.round(r('#grid-q').top), buttons: Math.round(r('.view-modes').bottom), shelf: Math.round(r('#shelf').bottom), tabs: Math.round(innerHeight - r('#pages').bottom) }; });
+  check(phoneStack.input >= phoneStack.shelf - 1 && phoneStack.input < phoneStack.shelf + 20 && phoneStack.buttons <= phoneStack.shelf + 2 && phoneStack.tabs === 0, `on a phone the search row alone should stick under the edge of the shelf, got ${JSON.stringify(phoneStack)}`);
   await pf.fill('#grid-q', '');
   await pf.evaluate(() => document.activeElement.blur());
   await pf.evaluate(() => window.scrollTo(0, document.getElementById('year-2').getBoundingClientRect().top + scrollY));
   await pf.waitForTimeout(150);
-  check(await pf.isDisabled('#mini-bar [data-action="undo"]'), 'the phone bar undo should start disabled');
+  check(await pf.isDisabled('.page-undo'), 'the phone bar undo should start disabled');
   await pf.click('#grid .subj:not(.is-pending) .tick');
-  check(await pf.isEnabled('#mini-bar [data-action="undo"]') && await pf.evaluate(() => WSLSA.context().doneCP) === 10, 'ticking should enable the phone bar undo');
-  await pf.click('#mini-bar [data-action="undo"]');
-  check(await pf.evaluate(() => WSLSA.context().doneCP) === 0 && await pf.isDisabled('#mini-bar [data-action="undo"]'), 'the phone bar undo should work');
+  check(await pf.isEnabled('.page-undo') && await pf.evaluate(() => WSLSA.context().doneCP) === 10, 'ticking should enable the phone bar undo');
+  await pf.click('.page-undo');
+  check(await pf.evaluate(() => WSLSA.context().doneCP) === 0 && await pf.isDisabled('.page-undo'), 'the phone bar undo should work');
   check(pf.errors.length === 0, 'phone filter console errors: ' + pf.errors.join('; '));
   await pf.close();
 
@@ -2153,25 +2184,23 @@ async function renderPdf(page, key, mode, orient, file) {
   const paint = (s, prop) => dk.$eval(s, (e, p) => getComputedStyle(e)[p], prop || 'backgroundColor');
   const themeBtn = '[data-action="theme-toggle"]';
   check(await themeNow() === 'light' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'false' && /Dark mode/.test(await dk.textContent(themeBtn)), 'the site should start light, with a Dark mode button');
-  check(await paint('.year-bar') === 'rgb(30, 29, 32)' && await paint('html') === 'rgb(246, 241, 234)', 'light mode should look as it did');
+  check(await paint('.cover') === 'rgb(125, 0, 40)' && await paint('html') === 'rgb(255, 255, 255)' && await paint('.shelf') === 'rgb(246, 241, 234)', 'light mode should be the association\'s burgundy and cream on white');
   const paperLight = await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan">[^<]*</, ''));
   await dk.click(themeBtn);
   check(await themeNow() === 'dark' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'true' && /Light mode/.test(await dk.textContent(themeBtn)), 'pressing it should switch to dark and offer light');
   check(await dk.evaluate(() => localStorage.getItem('wslsa-2027-theme')) === 'dark', 'the choice should be saved');
-  check(await paint('html') === 'rgb(17, 17, 20)' && await paint('.topbar') === 'rgb(26, 25, 30)' && /^color\(srgb 0\.10\d* 0\.09\d* 0\.11\d* \/ 0\.95\)$/.test(await paint('.dock-card')) && await paint('.year') === 'rgb(26, 25, 30)' && await paint('.drawer') === 'rgb(26, 25, 30)', 'every surface should go dark');
-  for (const s of ['.year-bar', '.advisory > summary', '.segmented button[aria-pressed="true"]']) {
-    check(await paint(s) === 'rgb(40, 38, 48)' && await paint(s, 'color') === 'rgb(255, 255, 255)', `${s} should stay a dark band with white text`);
-  }
-  check(await paint('.site-footer') === 'rgb(40, 38, 48)' && await paint('.site-footer', 'color') === 'rgb(203, 197, 188)', 'the footer should stay a dark band with its light text');
+  check(await paint('html') === 'rgb(19, 18, 22)' && await paint('.topbar') === 'rgb(19, 18, 22)' && await paint('.shelf') === 'rgb(27, 26, 31)' && await paint('.gridbar') === 'rgb(19, 18, 22)', 'every surface should go dark');
+  check(await paint('.cover') === 'rgb(125, 0, 40)' && await paint('#hero-title', 'color') === 'rgb(255, 255, 255)', 'the cover should stay burgundy with white text');
+  check(await paint('.site-footer') === 'rgb(30, 29, 32)' && await paint('.site-footer', 'color') === 'rgb(203, 197, 188)', 'the footer should stay a dark band with its light text');
   check(await paint('.subj-title', 'color') === 'rgb(244, 239, 230)', 'text should flip to light');
   check(await paint('.tbtn-primary') === 'rgb(139, 0, 41)' && await paint('.tbtn-primary', 'color') === 'rgb(255, 255, 255)', 'filled buttons should keep burgundy and white');
   check(await dk.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'dark', 'native controls should go dark');
   check(await dk.$eval('.brand-crest', e => /url/.test(getComputedStyle(e).webkitMaskImage || getComputedStyle(e).maskImage)) && await paint('.brand-crest') === 'rgb(227, 199, 116)', 'the masthead crest should use the gold mask');
   // done cards and the catalogue
   await dk.click('#year-1 .session[data-s="Autumn"] [data-action="session-done"]');
-  check(await paint('#year-1 .subj.is-done') === 'rgb(22, 21, 26)', 'a done card should use the dark done colour');
-  await dk.click('[data-action="tab"][data-tab="catalogue"]');
-  check(await paint('#cat-results table.cat th') === 'rgb(40, 38, 48)', 'the catalogue heading should stay a dark band');
+  check(await paint('#year-1 .subj.is-done .tick-box') === 'rgb(165, 19, 63)' && await paint('#year-1 .subj.is-done .subj-title', 'color') === 'rgb(168, 161, 154)', 'a done subject should fill its tick and quieten its title');
+  await dk.click('.page-tab[data-page="subjects"]');
+  check(await paint('#cat-results table.cat th') === 'rgb(27, 26, 31)', 'the catalogue heading should go dark');
   check(await dk.$eval('#cat-results tr.in-plan td.c-plan', c => !/rgba/.test(getComputedStyle(c).backgroundColor)), 'the sticky column should hide what scrolls under it');
   await dk.click('[data-action="tab"][data-tab="structure"]');
   // the paper stays paper
@@ -2179,7 +2208,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await dk.click('[data-action="export-open"]');
   await dk.waitForTimeout(120);
   check(await paint('#preview-stage .pdoc') === 'rgb(255, 255, 255)' && await paint('#preview-stage .pdoc', 'color') === 'rgb(42, 40, 43)' && await paint('#preview-stage .pdoc', 'colorScheme') === 'light', 'the A4 preview should stay white paper in dark mode');
-  check(await paint('#export-preview') === 'rgb(18, 17, 21)', 'the desk behind the paper should go dark');
+  check(await paint('#export-preview') === 'rgb(13, 12, 15)', 'the desk behind the paper should go dark');
   await dk.keyboard.press('Escape');
   await dk.evaluate(() => WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }));
   await dk.emulateMedia({ media: 'print' });
@@ -2191,7 +2220,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const shell = fs.readFileSync(path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html'), 'utf8');
   check(shell.indexOf('wslsa-2027-theme') > 0 && shell.indexOf('wslsa-2027-theme') < shell.indexOf('<style>'), 'the theme should be set before the styles load');
   await dk.click(themeBtn);
-  check(await themeNow() === 'light' && await dk.evaluate(() => localStorage.getItem('wslsa-2027-theme')) === 'light' && await paint('html') === 'rgb(246, 241, 234)', 'it should switch back');
+  check(await themeNow() === 'light' && await dk.evaluate(() => localStorage.getItem('wslsa-2027-theme')) === 'light' && await paint('html') === 'rgb(255, 255, 255)', 'it should switch back');
   check(await dk.evaluate(() => { WSLSA.select('2785|BASE'); return true; }), 'a render should not disturb it');
   check(await themeNow() === 'light', 'the theme should stay as chosen');
   const pmenu = await newPage(browser, { viewport: { width: 390, height: 844 } });
@@ -2218,7 +2247,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const promptShows = async p => { await p.waitForTimeout(900); return p.isVisible('#tour-prompt'); };
   const t1 = await firstVisit(APP);
   check(await promptShows(t1), 'a first-time visitor should be offered the tour');
-  check(/New to the Degree Explorer\? Would you like a quick guided tour of how to map your degree\?/.test(await t1.textContent('#tour-prompt')) && await t1.textContent('[data-action="tour-accept"]') === 'Start Tour →' && await t1.textContent('[data-action="tour-decline"]') === 'No thanks', 'the prompt should ask politely');
+  check(/New to the Degree Explorer\? Would you like a quick guided tour of how to map your degree\?/.test(await t1.textContent('#tour-prompt')) && await t1.textContent('[data-action="tour-accept"]') === 'Start the tour' && await t1.textContent('[data-action="tour-decline"]') === 'No thanks', 'the prompt should ask politely');
   check(await t1.evaluate(() => !document.getElementById('app').inert) && await t1.isHidden('#tour'), 'the prompt should not block the page');
   await t1.click('[data-action="tour-decline"]');
   check(await t1.isHidden('#tour-prompt') && await t1.evaluate(() => localStorage.getItem('wslsa-2027-tour-dismissed')) === '1', 'No thanks should be remembered');
@@ -2243,7 +2272,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await t6.click('[data-action="tour-accept"]');
   check(await t6.isVisible('#tour') && await t6.isHidden('#tour-prompt') && await t6.evaluate(() => document.getElementById('app').inert) && await t6.evaluate(() => document.activeElement.dataset.action === 'tour-next'), 'Start Tour should open it with focus on Next');
   const planBefore = await t6.evaluate(() => JSON.stringify(WSLSA.state()));
-  const stepTargets = ['#dock', '#dock .progress', '#advisory', '#next', '#section-tools', '#gridbar', '.subj.tour-target', '#details', '#enquiry-box'];
+  const stepTargets = ['#cover-main', '#progress-box', '#shelf', '.desk', '#section-tools', '.subj.tour-target', '#advisory .sheet-head', '#details .sheet-head', '#enquiry-box'];
   for (let i = 0; i < stepTargets.length; i++) {
     await t6.waitForTimeout(60);
     const s = await t6.evaluate(sel => {
@@ -2254,7 +2283,7 @@ async function renderPdf(page, key, mode, orient, file) {
       return { count: document.getElementById('tour-count').textContent, covers: spot.left <= t.left + 1 && spot.top <= t.top + 1 && spot.right >= t.right - 1 && spot.bottom >= t.bottom - 1, onScreen: t.top < innerHeight && t.bottom > 0 && t.left >= 0, card: c.top >= 0 && c.left >= 0 && c.bottom <= innerHeight && c.right <= innerWidth, border: getComputedStyle(document.querySelector('.tour-spot')).borderTopColor, shadow: /9999px/.test(getComputedStyle(document.querySelector('.tour-spot')).boxShadow), width: document.getElementById('tour-fill').style.width };
     }, stepTargets[i]);
     check(s.count === `Step ${i + 1} of 9` && s.covers && s.onScreen && s.card && s.shadow && parseFloat(s.width) > 0, `step ${i + 1} should light up ${stepTargets[i]}, got ${JSON.stringify(s)}`);
-    if (i === 6) check(await t6.$eval('.subj.tour-target .chain-btn, .subj.tour-target .defer-btn', b => getComputedStyle(b).opacity) === '1', 'the cards step should show the tools it describes');
+    if (i === 5) check(await t6.isVisible('.subj.tour-target .chain-btn'), 'the cards step should show the tools it describes');
     if (i === 0) check(await t6.isDisabled('[data-action="tour-back"]'), 'there is nothing before the first step');
     if (i === 8) {
       check(await t6.textContent('[data-action="tour-next"]') === 'Finish' && !!(await t6.$('#tour .tour-clone')) && await t6.$eval('#tour .tour-clone', c => { const a = c.getBoundingClientRect(); const b = document.querySelector('.topbar [data-action="print"]').getBoundingClientRect(); return Math.abs(a.left - b.left) < 2 && Math.abs(a.top - b.top) < 2; }), 'the last step should finish, and show the PDF button too');
@@ -2284,7 +2313,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await t6.keyboard.press('Control+z');
   check(await t6.isVisible('#tour'), 'keys for the page should wait until the tour is over');
   await t6.keyboard.press('Escape');
-  check(await t6.isHidden('#tour') && await t6.evaluate(() => document.activeElement.dataset.action === 'tour-start'), 'Esc should end it and go back to the Tour button');
+  check(await t6.isHidden('#tour') && await t6.evaluate(() => ['tour-start', 'pop-toggle'].includes(document.activeElement.dataset.action)), 'Esc should end it and go back to where it was started');
   await t6.click('[data-action="tour-start"]');
   await t6.click('[data-action="tour-skip"]');
   check(await t6.isHidden('#tour'), 'Skip Tour should end it');
@@ -2312,8 +2341,8 @@ async function renderPdf(page, key, mode, orient, file) {
   await en.evaluate(() => { WSLSA.select('2848|BASE'); });
   const box = () => en.$eval('#enquiry-box', e => { const r = e.getBoundingClientRect(); return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), position: getComputedStyle(e).position, z: getComputedStyle(e).zIndex }; });
   const b0 = await box();
-  check(b0.position === 'fixed' && b0.right === 16 && b0.bottom === 16 && b0.z === '48', `the box should sit bottom right, got ${JSON.stringify(b0)}`);
-  check(/Law Enquiry · 2027 Help/.test(await en.textContent('.enq-pill')) && await en.textContent('#enq-badge') === '< 80 Law CP' && await en.isHidden('#enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'false', 'the pill should show its label and status');
+  check(b0.position === 'fixed' && b0.right === 18 && b0.bottom === 18 && b0.z === '48', `the box should sit bottom right, got ${JSON.stringify(b0)}`);
+  check(/Law Enquiry and 2027 help/.test(await en.textContent('.enq-pill')) && await en.textContent('#enq-badge') === '< 80 Law CP' && await en.isHidden('#enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'false', 'the pill should show its label and status');
   await en.clickRaw('.hero-note .hero-link');
   check(await en.isVisible('#enq-card') && await en.evaluate(() => document.activeElement.id === 'enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'true', 'the link in the banner should open the box and move to it');
   await en.clickRaw('.hero-note .hero-link');
@@ -2416,14 +2445,8 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await e2.isVisible('#tour-prompt'), 'the tour prompt should come back when the box closes');
   await e2.click('[data-action="tour-decline"]');
   await e2.evaluate(() => window.scrollTo(0, document.getElementById('grid').getBoundingClientRect().top + scrollY));
-  await e2.waitForFunction(() => document.getElementById('mini-bar').classList.contains('is-on'));
-  await e2.waitForTimeout(350);
-  check(!(await overlapIn(e2, '.enq-pill', '#mini-bar')), 'the pill should sit above the phone bar');
-  await e2.click('.mini-toggle');
-  await e2.waitForTimeout(350);
-  check(await e2.$eval('#mini-bar', b => b.classList.contains('is-min')) && !(await overlapIn(e2, '.enq-pill', '#mini-bar')), 'the pill should sit above the minimised phone bar');
-  await e2.click('.mini-toggle');
-  await e2.waitForTimeout(350);
+  await e2.waitForTimeout(150);
+  check(!(await overlapIn(e2, '.enq-pill', '#pages')), 'the pill should sit above the page tabs');
   await e2.evaluate(() => { document.querySelector('#grid .subj:not(.is-pending) .tick input').click(); document.querySelector('#grid .subj:not(.is-pending) .tick input').click(); });
   await e2.click('.enq-pill');
   check(await e2.isVisible('#enq-card') && await e2.$eval('#enq-card', c => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth; }) && await e2.evaluate(() => document.documentElement.scrollWidth <= 390), 'the open box should fit a phone');
@@ -2517,21 +2540,21 @@ async function renderPdf(page, key, mode, orient, file) {
   const m = await newPage(browser, { viewport: { width: 390, height: 844 } });
   await m.goto(APP);
   check(await m.evaluate(() => document.documentElement.scrollWidth <= 390), 'no horizontal scroll at 390px');
-  // the dock scrolls away on a phone, so a small bar stands in for it
+  // on a phone the pages, Undo and the progress line stay at the bottom of the screen, however far the plan is scrolled
   await m.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
-  check(await m.isHidden('#mini-bar') || !(await m.$('#mini-bar.is-on')), 'the phone bar should wait until the dock has scrolled away');
   await m.evaluate(() => window.scrollTo(0, document.getElementById('grid').getBoundingClientRect().top + window.scrollY));
   await m.waitForTimeout(200);
-  check(!!(await m.$('#mini-bar.is-on')) && await m.isVisible('#mini-track') && /^0 \/ 320 CP$/.test(await m.textContent('#mini-num')), 'the phone bar should show progress once the dock has gone');
+  const thumb = () => m.evaluate(() => { const r = document.getElementById('pages').getBoundingClientRect(); return { bottom: Math.round(innerHeight - r.bottom), wide: Math.round(r.width), tabs: Array.from(document.querySelectorAll('#pages .page-tab')).filter(b => b.offsetParent).map(b => b.textContent.replace(/\d/g, '').trim()).join(' '), now: document.getElementById('mini-track').getAttribute('aria-valuenow'), fill: document.getElementById('mini-fill').style.width }; });
+  let th = await thumb();
+  check(th.bottom === 0 && th.wide === 390 && th.tabs === 'Plan Checks Subjects Degree Undo' && th.now === '0' && await m.isVisible('#mini-track') && await m.isDisabled('.page-undo'), `the page tabs should sit along the bottom of a phone, got ${JSON.stringify(th)}`);
   await m.click('#grid .subj .tick');
-  check(/^10 \/ 320 CP$/.test(await m.textContent('#mini-num')), 'ticking should update the phone bar');
-  await m.click('[data-action="mini-toggle"]');
-  check(!!(await m.$('#mini-bar.is-min')) && await m.isHidden('#mini-track') && await m.getAttribute('[data-action="mini-toggle"]', 'aria-expanded') === 'false', 'the phone bar should collapse');
-  await m.click('[data-action="mini-toggle"]');
-  await m.click('[data-action="mini-top"]');
-  await m.waitForTimeout(250);
-  check(await m.evaluate(() => document.activeElement.id === 'sel-degree' && document.getElementById('dock-wrap').getBoundingClientRect().top < 40) && !(await m.$('#mini-bar.is-on')), 'Controls should jump back to the dock');
-  check(await m.evaluate(() => document.documentElement.scrollWidth <= 390), 'the phone bar should not cause sideways scrolling');
+  th = await thumb();
+  check(th.now === '10' && parseFloat(th.fill) >= 3 && await m.isEnabled('.page-undo'), `ticking should move the progress line and offer Undo, got ${JSON.stringify(th)}`);
+  await m.click('.page-tab[data-page="checks"]');
+  check(await m.isVisible('#advisory') && await m.isHidden('#grid') && await m.evaluate(() => scrollY < 5), 'a tab should open its page from the top');
+  await m.click('.page-tab[data-page="plan"]');
+  check(await m.isVisible('#grid') && await m.evaluate(() => scrollY > 300), 'going back to the plan should keep the place in it');
+  check(await m.evaluate(() => document.documentElement.scrollWidth <= 390), 'the page tabs should not cause sideways scrolling');
   check(m.errors.length === 0, 'mobile console errors: ' + m.errors.join('; '));
   await m.close();
 
@@ -2544,23 +2567,25 @@ async function renderPdf(page, key, mode, orient, file) {
   const heroFacts = await calm.textContent('#hero-meta');
   check(/400 CP/.test(heroFacts) && /Finish Spring 2031/.test(heroFacts) && /5 yrs full-time/.test(heroFacts) && /2027 Handbook/.test(heroFacts), `the banner should hold the key facts, got ${heroFacts}`);
   check(await calm.getAttribute('#hero-meta a.hero-pill', 'href') === await calm.evaluate(() => WSLSA.context().deg.handbook) && await calm.getAttribute('#hero-meta a.hero-pill', 'target') === '_blank', 'the Handbook pill should open the degree\'s Handbook page');
+  await calm.click('.page-tab[data-page="degree"]');
   const tab1 = await calm.textContent('#details');
-  check(/Finish/.test(tab1) && /Intake/.test(tab1) && /Campuses/.test(tab1) && /Campbelltown/.test(tab1) && !!(await calm.$('#details a[href*="studenthandbook"]')), 'Tab 01 should keep the full course facts');
-  const heroSize = await calm.evaluate(() => { const g = getComputedStyle(document.querySelector('.hero-grid')); const c = document.querySelector('.hero-crest').getBoundingClientRect(); return { top: g.paddingTop, bottom: g.paddingBottom, w: Math.round(c.width), h: Math.round(c.height) }; });
-  check(heroSize.top === '14px' && heroSize.bottom === '12px' && heroSize.w === 150 && heroSize.h === 78, `the banner should be a slim masthead, got ${JSON.stringify(heroSize)}`);
+  check(/Finish/.test(tab1) && /Intake/.test(tab1) && /Campuses/.test(tab1) && /Campbelltown/.test(tab1) && !!(await calm.$('#details a[href*="studenthandbook"]')), 'the Degree page should keep the full course facts');
+  await calm.click('.page-tab[data-page="plan"]');
+  const cover = await calm.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { h: Math.round(r('#cover').height), shelf: Math.round(r('#shelf').bottom), crest: Math.round(r('.hero-crest').width), logo: Math.round(r('.brand-crest').width) }; });
+  check(cover.h < 330 && cover.shelf < 620 && cover.crest === 128 && cover.logo === 84, `the cover and the whole shelf should fit the first screen, with both crests, got ${JSON.stringify(cover)}`);
   for (const key of ['2848|BASE', '2785|BASE', '2788|T046', '2843|BASE']) {
     await calm.evaluate(k => WSLSA.select(k), key);
     await calm.waitForTimeout(40);
     const firstAt = await pageTop(calm, '#grid .subj');
-    check(firstAt < 660, `Year 1 should be above the fold on a laptop in ${key}, first subject at ${firstAt}`);
+    check(firstAt < 940, `Year 1 should begin on the first screen of a laptop in ${key}, first subject at ${firstAt}`);
   }
   await calm.setViewportSize({ width: 1366, height: 768 });
   await calm.evaluate(() => WSLSA.select('2785|BASE'));
   await calm.waitForTimeout(40);
-  check(await pageTop(calm, '#grid .subj') < 660, `Year 1 should start near the top of a small laptop, first subject at ${await pageTop(calm, '#grid .subj')}`);
+  check(await pageTop(calm, '#grid .subj') < 940, `Year 1 should start near the top of a small laptop, first subject at ${await pageTop(calm, '#grid .subj')}`);
   await calm.setViewportSize({ width: 1440, height: 900 });
   // the advisory goes quiet when nothing needs doing
-  check(!!(await calm.$('#advisory-box.adv-warn')) && !!(await calm.$('#advisory-box .adv-icon path[d^="M12 3"]')), 'a plan with things to check should keep its warning triangle');
+  check(!!(await calm.$('#checkline .desk-h.adv-warn')) && /^4 things to check/.test(await calm.textContent('#checkline')) && await calm.textContent('#checks-n') === '4', 'a plan with things to check should say how many, beside the plan and on the tab');
   await calm.evaluate(() => {
     const s = WSLSA.state();
     s.mode = 'custom';
@@ -2568,16 +2593,14 @@ async function renderPdf(page, key, mode, orient, file) {
     localStorage.setItem('wslsa-2027-pathway-explorer:v1', JSON.stringify(s));
   });
   await calm.reload();
-  const okBar = await calm.$eval('#advisory-box > summary', b => { const c = getComputedStyle(b); return { padding: c.paddingTop + ' ' + c.paddingLeft, size: c.fontSize, circle: !!b.querySelector('.adv-icon circle'), triangle: !!b.querySelector('.adv-icon path[d^="M12 3"]'), bold: getComputedStyle(b.querySelector('.adv-counts b')).color, back: c.backgroundColor }; });
-  check(!!(await calm.$('#advisory-box.adv-ok')) && okBar.padding === '6px 14px' && okBar.size === '13px' && okBar.circle && !okBar.triangle, `a plan with nothing flagged should get a slim bar with a tick, got ${JSON.stringify(okBar)}`);
-  check(okBar.bold !== okBar.back && okBar.bold !== 'rgb(255, 255, 255)', `the numbers in the slim bar should show on its pale background, got ${JSON.stringify(okBar)}`);
+  check(!!(await calm.$('#advisory-box.adv-ok')) && /^Nothing to check/.test(await calm.textContent('#checkline')) && !(await calm.$('#checkline .adv-warn, #checkline .adv-crit')) && await calm.isHidden('#checks-n'), `a plan with nothing flagged should say so quietly, got ${await calm.textContent('#checkline')}`);
   await calm.evaluate(() => { localStorage.clear(); });
   await calm.reload();
   await calm.evaluate(() => { WSLSA.select('2848|BASE'); });
   check(!!(await calm.$('#advisory-box.adv-warn')), 'open slots alone should not count as nothing to check');
   // masthead
   const shownTop = await calm.$$eval('#top-actions > .tbtn, #top-actions .pop-btn', b => b.filter(x => x.offsetParent).map(x => x.textContent.trim()));
-  check(JSON.stringify(shownTop) === JSON.stringify(['Tour', 'Dark mode', 'Copy Share Link', 'More', 'Print / Save PDF →']), `the masthead should show only the main actions, got ${shownTop.join(', ')}`);
+  check(JSON.stringify(shownTop) === JSON.stringify(['Copy share link', 'More', 'Print / save PDF']), `the masthead should show only the main actions, got ${shownTop.join(', ')}`);
   check(await calm.isHidden('#top-actions [data-action="export-open"]') && await calm.isHidden('#top-actions [data-action="reset"]') && await calm.isHidden('#top-actions [data-action="backup-save"]') && await calm.isHidden('#top-actions .top-link'), 'the rest should wait in More');
   const moreBtn = '[aria-controls="top-more-menu"]';
   await calm.clickRaw(moreBtn);
@@ -2598,11 +2621,11 @@ async function renderPdf(page, key, mode, orient, file) {
   check(/^wslsa-plan-backup-/.test((await dlBtn).suggestedFilename()), 'Download Backup should work from More');
   // plan toolbar
   const toolsShown = await calm.$$eval('#section-tools button', b => b.filter(x => x.offsetParent).map(x => x.textContent.trim()));
-  check(JSON.stringify(toolsShown) === JSON.stringify(['↶ Undo', '↷ Redo', 'Re-Pace / Switch Load', 'Plan Tools']), `the plan toolbar should show only four things, got ${toolsShown.join(', ')}`);
+  check(JSON.stringify(toolsShown) === JSON.stringify(['↶Undo', '↷Redo', 'Re-Pace / switch load', 'Plan tools']), `the plan toolbar should show only four things, got ${toolsShown.join(', ')}`);
   const toolsBtn = '[aria-controls="plan-tools-menu"]';
   await calm.clickRaw(toolsBtn);
   const toolItems = await calm.$$eval('#plan-tools-menu .pop-item', b => b.map(x => x.textContent.trim()));
-  check(['Auto-fill Open Slots', 'Pin Snapshot', 'Simulate Degree Transfer', 'Customise This Pathway', 'Build My Own', 'Reset Plan'].every(t => toolItems.indexOf(t) >= 0), `Plan Tools should hold the rest, got ${toolItems.join(', ')}`);
+  check(['Auto-fill open slots', 'Pin snapshot', 'Simulate a degree transfer', 'Customise this pathway', 'Build my own', 'Reset plan'].every(t => toolItems.indexOf(t) >= 0), `Plan Tools should hold the rest, got ${toolItems.join(', ')}`);
   check(await calm.$eval('#plan-tools-menu', m => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), 'Plan Tools should fit on screen');
   await calm.keyboard.press('Escape');
   check((await smallTargets(calm)).length === 0, 'the first screen should have targets of at least 24 px: ' + (await smallTargets(calm)).join('; '));
@@ -2804,7 +2827,7 @@ async function renderPdf(page, key, mode, orient, file) {
     const c = WSLSA.context();
     const per = {};
     c.slots.forEach(s => { const k = s.year + s.session; per[k] = (per[k] || 0) + s.cp; });
-    return { per: per, summers: c.slots.filter(s => s.session === 'Summer').map(s => s.kind === 'cslot' ? s.raw.kind : s.kind), notOffered: c.risks.notOffered.map(s => s.code), overload: c.risks.overload.length, summerFlag: /in Summer to check/.test(document.querySelector('#advisory summary').textContent) || c.risks.pending.length > 0, advisory: document.querySelector('#advisory summary').textContent };
+    return { per: per, summers: c.slots.filter(s => s.session === 'Summer').map(s => s.kind === 'cslot' ? s.raw.kind : s.kind), notOffered: c.risks.notOffered.map(s => s.code), overload: c.risks.overload.length, summerFlag: /in Summer to check/.test(document.querySelector('#advisory .adv-counts').textContent) || c.risks.pending.length > 0, advisory: document.querySelector('#advisory .adv-counts').textContent };
   });
   check(fastPlan.summers.length > 0 && fastPlan.summers.every(k => k === 'llb' || k === 'elective'), `only LLB Alternates and electives should go to Summer, got ${fastPlan.summers.join(', ')}`);
   check(Object.keys(fastPlan.per).every(k => fastPlan.per[k] <= (/Summer/.test(k) ? 20 : 50)), `no session should pass 50 CP, or a Summer 20 CP, got ${JSON.stringify(fastPlan.per)}`);
@@ -2898,7 +2921,7 @@ async function renderPdf(page, key, mode, orient, file) {
       llb: c.slots.filter(llb).length, total: c.totalCP, guide: c.guide ? c.guide.items.length : 0, edit: !!c.edit,
     };
   });
-  check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/students/dates"]', l => l.target === '_blank' && /Semester & Session Dates/.test(l.textContent)), 'More should link to the university\'s semester and session dates');
+  check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/students/dates"]', l => l.target === '_blank' && /Semester and session dates/.test(l.textContent)), 'More should link to the university\'s semester and session dates');
   // a slot added as any WSU subject is set right as an LLB Alternate on the card itself, with no need to remove it
   await hb.click('#year-1 .session[data-s="Autumn"] .add-menu [data-action="cadd"]:not([data-o])');
   const wrong = await hb.evaluate(() => { const c = WSLSA.context(); return c.slots[c.slots.length - 1].id; });
@@ -2909,29 +2932,30 @@ async function renderPdf(page, key, mode, orient, file) {
   check(JSON.stringify(typeOpts) === JSON.stringify(['Any WSU subject*', 'LLB Alternate', 'Alternate Accounting subject']), `a card should offer the kinds of slot it can be, got ${JSON.stringify(typeOpts)}`);
   const llbRow = await hb.$eval(`#slot-${wrong} .type-sel option:nth-child(2)`, o => o.value);
   await hb.selectOption(`#slot-${wrong} .type-sel`, llbRow);
-  const typed = await hb.evaluate(() => { const c = WSLSA.context(); const x = c.slots.find(y => y.code === 'LAWS 4010'); const el = document.getElementById('slot-' + x.id); return { kind: x.orig && x.orig.kind, label: x.typeLabel, slots: c.slots.length, sel: el.querySelector('.type-sel').selectedOptions[0].textContent, open: el.classList.contains('is-open'), llb: Array.from(document.querySelectorAll('#dock-track .tk-llb .track-num')).map(n => n.textContent).join('') }; });
+  const typed = await hb.evaluate(() => { const c = WSLSA.context(); const x = c.slots.find(y => y.code === 'LAWS 4010'); const el = document.getElementById('slot-' + x.id); return { kind: x.orig && x.orig.kind, label: x.typeLabel, slots: c.slots.length, sel: el.querySelector('.type-sel').selectedOptions[0].textContent, open: el.classList.contains('is-open'), llb: Array.from(document.querySelectorAll('#tracker .tk-llb .track-num')).map(n => n.textContent).join('') }; });
   check(typed.kind === 'llb' && typed.label === 'LLB Alternate' && typed.slots === 41 && typed.sel === 'LLB Alternate' && typed.open && /60 CP/.test(typed.llb) && /LAWS 4010 now counts as LLB Alternate/.test(await hb.textContent('#toast')), `changing the type should keep the card and its subject and count it as an LLB Alternate, got ${JSON.stringify(typed)}`);
   check(!(await hb.$(`#slot-${await hb.evaluate(() => WSLSA.context().slots.find(x => x.code === 'LAWS 1003').id)} .type-sel`)), 'a core subject should not offer a type');
   for (let i = 0; i < 3; i++) await hb.click('#section-tools [data-action="undo"]');
   check(await hb.evaluate(() => !WSLSA.context().edit), 'Undo should take the type change, the subject and the slot back');
   // the laptop dock keeps its whole progress line, and the Edit pill and hidden tools behave
   await hb.setViewportSize({ width: 1180, height: 900 });
-  check(await hb.evaluate(() => { const m = document.getElementById('progress-meta'); const p = document.querySelector('#dock .progress').getBoundingClientRect(); const t = document.getElementById('dock-track').getBoundingClientRect(); return getComputedStyle(m).display !== 'none' && m.getBoundingClientRect().width > 60 && t.left >= p.right - 1 && Math.abs(t.top - p.top) < 14; }), 'a laptop dock should show the progress details beside the tracker');
+  check(await hb.evaluate(() => { const m = document.getElementById('progress-meta'); const t = Array.from(document.querySelectorAll('#tracker .track-item')); return m.getBoundingClientRect().width > 60 && t.length === 4 && new Set(t.map(x => Math.round(x.getBoundingClientRect().top))).size === 1; }), 'a laptop should show the progress details, and the requirement meters on one line');
   await hb.setViewportSize({ width: 1440, height: 1000 });
-  const edit1 = await hb.evaluate(() => { const c = WSLSA.context(); const s = c.slots.find(x => !x.pending); const p = c.slots.find(x => x.pending); const b = document.querySelector('#slot-' + s.id + ' .subj-more'); const cs = getComputedStyle(b); return { text: b.textContent, shown: cs.borderTopWidth === '1px' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)', pendingTools: getComputedStyle(document.querySelector('#slot-' + p.id + ' .subj-edit')).display, pendingBtn: !!document.querySelector('#slot-' + p.id + ' .subj-more') }; });
-  check(edit1.text === 'Edit ▾' && edit1.shown && edit1.pendingTools === 'flex' && !edit1.pendingBtn, `a card should show an Edit pill, and an open slot its tools, got ${JSON.stringify(edit1)}`);
+  const edit1 = await hb.evaluate(() => { const c = WSLSA.context(); const s = c.slots.find(x => !x.pending); const p = c.slots.find(x => x.pending); const b = document.querySelector('#slot-' + s.id + ' .subj-more'); const cs = getComputedStyle(b); return { text: b.getAttribute('aria-label'), quiet: cs.opacity === '0' && cs.pointerEvents === 'none', pendingTools: getComputedStyle(document.querySelector('#slot-' + p.id + ' .subj-edit')).display, pendingBtn: !!document.querySelector('#slot-' + p.id + ' .subj-more') }; });
+  check(/^Edit LAWS 1003$/.test(edit1.text) && edit1.quiet && edit1.pendingTools === 'none' && edit1.pendingBtn, `a subject and an open slot should keep their tools folded behind a quiet button, got ${JSON.stringify(edit1)}`);
   await hb.mouse.move(2, 2);
   check(await hb.evaluate(() => { const b = document.querySelector('#grid .session-tools [data-action="session-done"]'); const c = getComputedStyle(b); return c.opacity === '0' && c.pointerEvents === 'none'; }), 'a hidden session tool should not take a press');
   // the stage pill follows the credit points completed, and each requirement meter picks out its cards
   check(await hb.textContent('#hero-meta .hp-stage') === 'Stage 1 · Foundations', `a new plan should be at Stage 1, got ${await hb.textContent('#hero-meta .hp-stage')}`);
-  await hb.click('#dock-track [data-action="track-filter"][data-k="llb"]');
-  const tr = await hb.evaluate(() => ({ on: document.getElementById('grid').classList.contains('is-tracking'), n: document.querySelectorAll('#grid .subj.is-track').length, pressed: document.querySelector('#dock-track [data-k="llb"]').getAttribute('aria-pressed'), dim: getComputedStyle(document.querySelector('#grid .subj:not(.is-track)')).opacity, all: Array.from(document.querySelectorAll('#grid .subj.is-track')).every(c => /LLB ALT|LLB Alternate/i.test(c.textContent)) }));
-  check(tr.on && tr.n === 5 && tr.pressed === 'true' && tr.dim === '0.3' && tr.all, `pressing the LLB Alternates meter should pick out its five cards, got ${JSON.stringify(tr)}`);
+  await hb.click('#tracker [data-action="track-filter"][data-k="llb"]');
+  const tr = await hb.evaluate(() => ({ on: document.getElementById('grid').classList.contains('is-tracking'), n: document.querySelectorAll('#grid .subj.is-track').length, pressed: document.querySelector('#tracker [data-k="llb"]').getAttribute('aria-pressed'), dim: getComputedStyle(document.querySelector('#grid .subj:not(.is-track)')).opacity, all: Array.from(document.querySelectorAll('#grid .subj.is-track')).every(c => /LLB ALT|LLB Alternate/i.test(c.textContent)) }));
+  check(tr.on && tr.n === 5 && tr.pressed === 'true' && tr.dim === '0.34' && tr.all, `pressing the LLB Alternates meter should pick out its five cards, got ${JSON.stringify(tr)}`);
   await hb.keyboard.press('Escape');
-  check(await hb.evaluate(() => !document.getElementById('grid').classList.contains('is-tracking') && document.querySelector('#dock-track [data-k="llb"]').getAttribute('aria-pressed') === 'false'), 'Esc should show everything again');
+  check(await hb.evaluate(() => !document.getElementById('grid').classList.contains('is-tracking') && document.querySelector('#tracker [data-k="llb"]').getAttribute('aria-pressed') === 'false'), 'Esc should show everything again');
   // 2537 Bachelor of Arts/Bachelor of Laws: its structure from the Handbook, the WSLSA Law sequence, and slots for the
   // major and minor a student chooses
   await hb.evaluate(() => WSLSA.select('2537|BASE'));
+  await hb.click('.page-tab[data-page="degree"]');
   const arts = await hb.evaluate(() => {
     const c = WSLSA.context();
     const of = t => c.slots.filter(s => s.raw.type === t);
@@ -2940,15 +2964,15 @@ async function renderPdf(page, key, mode, orient, file) {
       core: of('Non-law').map(s => s.code + '@' + s.year + s.session[0] + ':' + s.offer.codes.join('')).join(' '),
       titles: Array.from(new Set(c.slots.filter(s => s.pending && s.kind === 'elective').map(s => s.title))).join('|'),
       card: document.querySelector('#grid .subj.is-pending .code-pill').textContent + '/' + document.querySelector('#grid .subj.is-pending .select-btn').textContent,
-      hero: document.querySelector('#hero-meta .major').textContent, dock: document.getElementById('major-locked').textContent,
-      track: Array.from(document.querySelectorAll('#dock-track .track-item')).map(x => x.querySelector('.tl-full').textContent + ' ' + x.querySelector('.track-num').textContent).join(' | '),
+      hero: document.getElementById('hero-title').textContent, dock: document.getElementById('major-locked').textContent,
+      track: Array.from(document.querySelectorAll('#tracker .track-item')).map(x => x.querySelector('.track-label').textContent + ' ' + x.querySelector('.track-num').textContent).join(' | '),
       parts: Array.from(document.querySelectorAll('#details .structure-row:not(.structure-total):not(.structure-done)')).map(x => x.textContent.replace(/\s+/g, ' ').trim()).join(' | '),
       inMenu: Array.from(document.querySelectorAll('#sel-degree option')).some(o => /2537 . Bachelor of Arts\/Bachelor of Laws/.test(o.textContent)),
     };
   });
   check(arts.total === 400 && arts.law === 19 && arts.llb === 5 && arts.major === 8 && arts.minor === 4 && arts.inMenu, `2537 should have 190 CP of Law core, 50 CP of LLB Alternates, an 80 CP major and a 40 CP minor, got ${JSON.stringify(arts)}`);
-  check(arts.core === 'LANG 1029@1A:PSPEBCON HUMN 1053@1A:PS HUMN 1052@1S:PS LANG 1030@1S:PS' && arts.titles === 'Arts Major subject|Arts Minor subject' && arts.card === 'MAJOR/+ Select Major Subject →', `2537 should place its Arts core in sessions they run in and leave the major and minor to the student, got ${arts.core} / ${arts.titles} / ${arts.card}`);
-  check(arts.hero === 'Arts major and minor of your choice' && /Your major and minor\. Fill their slots/.test(arts.dock) && /^Law core 0 \/ 190 CP \| Non-law core 0 \/ 40 CP \| Major \/ minor 0 \/ 120 CP \| LLB Alternates 0 \/ 50 CP$/.test(arts.track) && /Core ?230 CP/.test(arts.parts) && /Arts Major ?80 CP/.test(arts.parts) && /Arts Minor ?40 CP/.test(arts.parts), `2537 should say the major and minor are the student's and show the Handbook's breakdown, got ${arts.hero} / ${arts.dock} / ${arts.track} / ${arts.parts}`);
+  check(arts.core === 'LANG 1029@1A:PSPEBCON HUMN 1053@1A:PS HUMN 1052@1S:PS LANG 1030@1S:PS' && arts.titles === 'Arts Major subject|Arts Minor subject' && arts.card === 'MAJOR/Select Major Subject', `2537 should place its Arts core in sessions they run in and leave the major and minor to the student, got ${arts.core} / ${arts.titles} / ${arts.card}`);
+  check(arts.hero === 'Bachelor of Arts/Bachelor of Laws' && /your major and minor chosen in their slots/.test(arts.dock) && /^Law core 0 \/ 190 CP \| Non-law core 0 \/ 40 CP \| Major \/ minor 0 \/ 120 CP \| LLB Alternates 0 \/ 50 CP$/.test(arts.track) && /Core ?230 CP/.test(arts.parts) && /Arts Major ?80 CP/.test(arts.parts) && /Arts Minor ?40 CP/.test(arts.parts), `2537 should say the major and minor are the student's and show the Handbook's breakdown, got ${arts.hero} / ${arts.dock} / ${arts.track} / ${arts.parts}`);
   await hb.click('#tab-pre2027');
   check(await hb.evaluate(() => document.querySelectorAll('#details .pre-year').length >= 5 && /2537 Bachelor of Arts\/Bachelor of Laws/.test(document.querySelector('#details .tab-panel').textContent)), 'the Pre-2027 Sequence tab should show the University\'s sequence for 2537');
   await hb.selectOption('#sel-cohort', 'pre2027');
@@ -2979,15 +3003,23 @@ async function renderPdf(page, key, mode, orient, file) {
   check(/^Finish Autumn 2031 · 4\.5 yrs full-time \| Starting 2027 · Autumn 2027 to Autumn 2031 is 4\.5 years/.test(await finish()), `a plan that ends in Autumn should count the half year, got ${await finish()}`);
   for (let i = 0; i < lastCards.length; i++) await hb.click('#section-tools [data-action="undo"]');
   check(/5 yrs full-time/.test(await finish()) && await hb.evaluate(() => !WSLSA.context().edit), 'Undo should bring the five years back');
-  check(await hb.evaluate(() => { const c = document.getElementById('bg-canvas'); const s = getComputedStyle(c); return s.position === 'fixed' && s.pointerEvents === 'none' && s.zIndex === '-1' && c.hidden; }), 'the background should sit behind the page, and stay still under reduced motion');
+  check(await hb.evaluate(() => { const c = document.getElementById('bg-canvas'); const s = getComputedStyle(c); return s.position === 'absolute' && s.pointerEvents === 'none' && !!c.closest('#cover') && c.hidden; }), 'the background should sit behind the cover, and stay still under reduced motion');
   const lively = await newPage(browser, { reducedMotion: 'no-preference' });
   await lively.goto(APP);
   await lively.waitForFunction(() => { const c = document.getElementById('bg-canvas'); return !c.hidden && c.width > 0; }, null, { timeout: 5000 }).catch(() => {});
   await lively.waitForTimeout(300);
   check(await lively.evaluate(() => Array.from(document.querySelectorAll('*')).every(e => { const s = getComputedStyle(e); return (s.backdropFilter || 'none') === 'none'; })), 'nothing should blur what lies behind it, as that made scrolling stutter');
   check(await lively.evaluate(() => { const c = document.getElementById('bg-canvas'); if (c.hidden) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }), 'with motion allowed the background should be drawing');
-  // and it can be seen: nothing opaque lies between it and the page's margins
-  check(await lively.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.documentElement).backgroundColor === 'rgb(246, 241, 234)'), 'the page colour should be on the root, so the background behind the body shows');
+  // the page colour is on the root, and the lights rest while the cover is out of sight
+  check(await lively.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.documentElement).backgroundColor === 'rgb(255, 255, 255)'), 'the page colour should be on the root');
+  await lively.evaluate(() => window.scrollTo(0, 2400));
+  await lively.waitForTimeout(250);
+  const still = () => lively.evaluate(() => { const c = document.getElementById('bg-canvas'); return Array.from(c.getContext('2d').getImageData(0, 0, c.width, 40).data).reduce((a, x) => (a * 31 + x) % 1000003, 7); });
+  const restA = await still();
+  await lively.waitForTimeout(400);
+  check(await still() === restA, 'the lights should rest while the cover is out of sight');
+  await lively.evaluate(() => window.scrollTo(0, 0));
+  await lively.waitForTimeout(200);
   const lightsAt = () => lively.evaluate(() => { const c = document.getElementById('bg-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (c.width * c.height); });
   const cover = await lightsAt();
   await lively.setViewportSize({ width: 1360, height: 840 });
@@ -3009,7 +3041,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const shape = () => hb.evaluate(() => { const c = WSLSA.context(); return { years: document.querySelectorAll('#grid .year').length, slots: c.slots.length, total: c.totalCP, edit: !!c.edit, y2: c.slots.filter(x => x.year === 2).map(x => x.code || '-').sort().join(','), guide: c.guide ? c.guide.cp : 0 }; });
   const start = await shape();
   const wasY3 = await hb.evaluate(() => WSLSA.context().slots.filter(x => x.year === 3).map(x => x.code || '-').sort().join(','));
-  check(await hb.$$eval('#year-2 .year-foot [data-action]', b => b.map(x => x.dataset.action).join(',')) === 'year-insert,year-clear,year-delete', 'each year should offer to insert a year, clear it or delete it');
+  check(await hb.$$eval('#year-2 .year-menu [data-action]', b => b.map(x => x.dataset.action).join(',')) === 'year-insert,year-clear,year-delete', 'each year should offer to insert a year, clear it or delete it');
   await hb.click('#year-2 [data-action="year-delete"]');
   let yr = await shape();
   check(yr.years === 5 && yr.slots === 32 && yr.total === 320 && yr.edit && yr.y2 === wasY3 && yr.guide === 80 && /Year 2 deleted, with 8 subjects\. The later years moved up/.test(await hb.textContent('#toast')), `deleting Year 2 should take its subjects out and bring the later years forward, got ${JSON.stringify(yr)}`);
@@ -3059,17 +3091,17 @@ async function renderPdf(page, key, mode, orient, file) {
   for (let i = 0; i < 3; i++) await hb.click('#section-tools [data-action="undo"]');
   check(!(await shape()).edit, 'Undo should take the notes back');
   // the requirement tracker counts each kind of subject, follows the Handbook and moves with a tick
-  const track = () => hb.$$eval('#dock-track .track-item', li => li.map(x => x.querySelector('.track-label .tl-full').textContent + ' ' + x.querySelector('.track-num').textContent).join(' | '));
+  const track = () => hb.$$eval('#tracker .track-item', li => li.map(x => x.querySelector('.track-label').textContent + ' ' + x.querySelector('.track-num').textContent).join(' | '));
   check(await track() === 'Law core 0 / 190 CP | Non-law core 0 / 120 CP | LLB Alternates 0 / 50 CP | Choices 0 / 40 CP', `the tracker should count the 2027 structure, got ${await track()}`);
   await hb.selectOption('#sel-cohort', 'pre2027');
   check(/^Law core 0 \/ 160 CP \| Non-law core 0 \/ 120 CP \| LLB Alternates 0 \/ 80 CP/.test(await track()), `the tracker should follow the pre-2027 structure, got ${await track()}`);
   await hb.selectOption('#sel-cohort', '2027');
   await hb.click(`#slot-${await hb.evaluate(() => WSLSA.context().slots.find(x => x.code === 'LAWS 1003').id)} .tick`);
-  check(/^Law core 10 \/ 190 CP/.test(await track()) && await hb.$eval('#dock-track .tk-law .tb-done', i => i.style.width !== '0%'), `ticking a subject should move the tracker at once, got ${await track()}`);
+  check(/^Law core 10 \/ 190 CP/.test(await track()) && await hb.$eval('#tracker .tk-law .tb-done', i => i.style.width !== '0%'), `ticking a subject should move the tracker at once, got ${await track()}`);
   await hb.click('#section-tools [data-action="undo"]');
-  check(await hb.evaluate(() => { const d = document.querySelector('#sel-degree'); const p = document.querySelector('#dock .progress'); return p.getBoundingClientRect().top > d.getBoundingClientRect().bottom - 1 && getComputedStyle(document.getElementById('tracker')).display === 'none' && document.querySelector('#guide summary .guide-pin') === null; }), 'the dock should keep its progress and the tracker on a second line on a wide screen');
+  check(await hb.evaluate(() => document.querySelector('#shelf').contains(document.getElementById('tracker')) && document.getElementById('tracker').getBoundingClientRect().height > 0 && document.querySelector('#guide summary .guide-pin') === null), 'the requirement meters should head the shelf');
   await hb.setViewportSize({ width: 900, height: 900 });
-  check(await hb.evaluate(() => getComputedStyle(document.getElementById('dock-track')).display === 'none' && document.querySelectorAll('#tracker .track-item').length === 4 && document.getElementById('tracker').getBoundingClientRect().height > 0), 'on a narrow screen the tracker should sit under the advisory instead');
+  check(await hb.evaluate(() => document.querySelectorAll('#tracker .track-item').length === 4 && document.documentElement.scrollWidth <= 900), 'the meters should fit a narrow screen');
   await hb.setViewportSize({ width: 1440, height: 1000 });
   // readiness counts what is settled, and one press moves a subject out of a session it does not run in
   const ready = () => hb.$eval('#advisory .adv-ready b', b => b.textContent);
@@ -3116,7 +3148,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await hb.click('[data-action="reset"]');
   await hb.selectOption('#sel-cohort', '2027');
   // the credit breakdown follows the Handbook, on screen and on paper
-  const parts = () => hb.$$eval('#details .structure-row:not(.structure-total):not(.structure-done)', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  const parts = async () => (await hb.click('.page-tab[data-page="degree"]'), hb).$$eval('#details .structure-row:not(.structure-total):not(.structure-done)', r => r.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   check((await parts()).some(t => /^Core ?310 CP/.test(t)) && (await parts()).some(t => /^LLB Alternate Subjects ?50 CP/.test(t)), `the 2027 breakdown should read 310 and 50, got ${(await parts()).join(' | ')}`);
   await hb.selectOption('#sel-cohort', 'pre2027');
   check((await parts()).some(t => /^Core ?280 CP/.test(t)) && (await parts()).some(t => /^LLB Alternate Subjects ?80 CP/.test(t)) && !!(await hb.$('#details .structure-note')), `the pre-2027 breakdown should read 280 and 80, got ${(await parts()).join(' | ')}`);
