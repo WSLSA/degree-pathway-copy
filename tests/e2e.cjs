@@ -2621,6 +2621,37 @@ async function renderPdf(page, key, mode, orient, file) {
   await calm.reload();
   await calm.evaluate(() => { WSLSA.select('2848|BASE'); });
   check(!!(await calm.$('#advisory-box.adv-warn')), 'open slots alone should not count as nothing to check');
+  // every check can be dismissed on its own, restored on its own, and undone, and it stays dismissed after a reload
+  const ck = await newPage(browser);
+  await ck.goto(APP);
+  await ck.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  await ck.click('.page-tab[data-page="checks"]');
+  const ckN = () => ck.evaluate(() => +document.getElementById('checks-n').textContent || 0);
+  const ckLeft = () => ck.$$eval('#advisory [data-action="check-dismiss"]', b => b.length);
+  const ckFlags = () => ck.$$eval('#grid [data-action="open-advisory"]', b => b.length);
+  const [n0, left0, flags0, ready0] = [await ckN(), await ckLeft(), await ckFlags(), await ck.textContent('#advisory .adv-ready b')];
+  await ck.click('#risk-tbc [data-action="check-dismiss"]');
+  check(await ckN() === n0 - 1 && await ckLeft() === left0 - 1 && (await ck.$$('#risk-gone .ck')).length === 1, 'dismissing one check should take out that one alone');
+  check(await ck.evaluate(() => document.activeElement.dataset.action === 'check-dismiss'), 'and leave the keyboard on the next one');
+  await ck.click('#risk-advisor [data-action="check-dismiss"]');
+  check(await ckN() === n0 - 2 && await ckFlags() === flags0 - 1 && await ck.textContent('#advisory .adv-ready b') === ready0, 'a dismissed prerequisite note should leave its card too, and the percentage ready should not move');
+  await ck.reload();
+  check(await ckN() === n0 - 2 && (await ck.$$('#risk-gone .ck')).length === 2, 'dismissed checks should stay dismissed after a reload');
+  await ck.click('#risk-gone [data-action="check-restore"]');
+  check(await ckN() === n0 - 1 && (await ck.$$('#risk-gone .ck')).length === 1, 'one check should be restored on its own');
+  await ck.click('.page-tab[data-page="plan"]');
+  await ck.click('#section-tools [data-action="undo"]');
+  check(await ckN() === n0 - 2, 'Undo should dismiss it again');
+  await ck.evaluate(() => WSLSA.select('2848|BASE'));
+  check(!(await ck.$('#risk-gone')), 'another pathway should keep all its own checks');
+  await ck.evaluate(() => WSLSA.select('2788|T046'));
+  await ck.click('.page-tab[data-page="checks"]');
+  for (let i = 0; i < 60 && await ckLeft(); i++) await ck.evaluate(() => document.querySelector('#advisory [data-action="check-dismiss"]').click());
+  check(await ckLeft() === 0 && await ck.isHidden('#checks-n') && /^Nothing to check/.test(await ck.textContent('#checks-heading')), 'with every check dismissed there should be nothing to check');
+  await ck.click('.ck-all');
+  check(await ckN() === n0 && await ckLeft() === left0 && !(await ck.$('#risk-gone')), 'Restore all should bring every check back');
+  check(ck.errors.length === 0, 'Dismissing checks console errors: ' + ck.errors.join('; '));
+  await ck.close();
   // masthead
   const shownTop = await calm.$$eval('#top-actions > .tbtn, #top-actions .pop-btn', b => b.filter(x => x.offsetParent).map(x => x.textContent.trim()));
   check(JSON.stringify(shownTop) === JSON.stringify(['Copy share link', 'More', 'Print / save PDF']), `the masthead should show only the main actions, got ${shownTop.join(', ')}`);

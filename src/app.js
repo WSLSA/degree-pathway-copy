@@ -499,7 +499,16 @@
       began: PAST_STARTS.indexOf(+s.began) >= 0 ? +s.began : PAST_START,
       view: s.view === 'remaining' || s.view === 'action' ? s.view : 'all',
       guidePinned: !!s.guidePinned,
+      hush: {},
     };
+    // the checks a student has dismissed, kept apart for each pathway and for their own plan
+    if (s.hush && typeof s.hush === 'object') {
+      Object.keys(s.hush).forEach(function (key) {
+        if ((key !== 'custom' && !PATH[key]) || !Array.isArray(s.hush[key])) return;
+        const list = s.hush[key].map(function (k) { return str(k, 80); }).filter(Boolean).slice(0, 200);
+        if (list.length) out.hush[key] = list;
+      });
+    }
     if (s.majorFor && typeof s.majorFor === 'object') {
       Object.keys(s.majorFor).forEach(function (d) {
         if (DEG[d] && DEG[d].options.indexOf(s.majorFor[d]) >= 0) out.majorFor[d] = s.majorFor[d];
@@ -794,6 +803,7 @@
         state.majorFor[d] = c.tpl;
       } else {
         state.custom = c;
+        delete state.hush.custom;
         state.mode = 'custom';
       }
     } else {
@@ -834,6 +844,7 @@
         const c = unpackCustom(o.x);
         if (!c) return false;
         state.custom = c;
+        delete state.hush.custom;
         state.mode = 'custom';
         state.campus = PRIMARY_CAMPUSES.indexOf(o.c) >= 0 ? o.c : '';
         state.load = o.l === 'PT' ? 'PT' : 'FT';
@@ -2012,6 +2023,51 @@
       '<div class="progress-meta" id="progress-meta">' + progressMeta(ctx) + '</div>';
   }
 
+  // Every check can be dismissed on its own. It is remembered by what it is about, so moving the subject somewhere it still
+  // does not run, or adding more to a session over its load, brings a new check.
+  const at = function (s) { return s.year + s.session; };
+  const CHECKS = {
+    advisor: [function (a) { return ['pre', a.note.subject, a.note.prereq, a.note.major, a.note.deg]; }, function (a) { return a.note.subject + ' prerequisite note'; }],
+    dupes: [function (d) { return ['twice', d.code]; }, function (d) { return d.code + ' listed twice'; }],
+    notOffered: [function (s) { return ['off', s.code, at(s)]; }, function (s) { return s.code + ' not offered in ' + s.session; }],
+    overload: [function (l) { return ['load', at(l), l.cp]; }, function (l) { return 'Year ' + l.year + ' ' + l.session + ' over its load'; }],
+    tbc: [function (s) { return ['tbc', s.code]; }, function (s) { return s.code + ' session TBC'; }],
+    campus: [function (s) { return ['campus', state.campus, s.code]; }, function (s) { return s.code + ' not at ' + META.campuses[state.campus]; }],
+    onlineOnly: [function (s) { return ['online', state.campus, s.code]; }, function (s) { return s.code + ' online only'; }],
+    summer: [function (s) { return ['summer', s.code, at(s)]; }, function (s) { return s.code + ' in Summer'; }],
+    y2026: [function (s) { return ['2026', s.code]; }, function (s) { return s.code + ' using 2026 session data'; }],
+    unlisted: [function (s) { return ['list', s.code]; }, function (s) { return s.code + ' sessions to check'; }],
+    replaced: [function (s) { return ['changed', s.replaced.code, s.code]; }, function (s) { return s.replaced.code + ' changed from the template'; }],
+    cpShort: [function (n) { return ['short', n]; }, function (n) { return n + ' CP short'; }],
+    cpOver: [function (n) { return ['over', n]; }, function (n) { return n + ' CP over'; }],
+    choices: [function () { return ['choices']; }, function () { return 'Choices still open'; }],
+  };
+  function checkKey(kind, x) { return CHECKS[kind][0](x).map(function (v) { return v || ''; }).join('|').slice(0, 80); }
+  function hushKey() { return isCustom() ? 'custom' : currentKey(); }
+  // the risks of a plan without the checks the student has dismissed, which are listed in gone
+  function shownRisks(ctx) {
+    const list = state.hush[hushKey()] || null;
+    const was = ctx.shown;
+    if (was && was.of === ctx.risks && was.list === list) return was.risks;
+    const r = Object.assign({ choices: ctx.risks.pending.length }, ctx.risks);
+    r.gone = [];
+    if (list) {
+      Object.keys(CHECKS).forEach(function (kind) {
+        const keep = function (x) {
+          const key = checkKey(kind, x);
+          if (list.indexOf(key) < 0) return true;
+          if (!r.gone.some(function (g) { return g.key === key; })) r.gone.push({ key: key, label: CHECKS[kind][1](x) });
+          return false;
+        };
+        if (Array.isArray(r[kind])) r[kind] = r[kind].filter(keep);
+        else if (r[kind] && !keep(r[kind])) r[kind] = 0;
+      });
+    }
+    ctx.shown = { of: ctx.risks, list: list, risks: r };
+    return r;
+  }
+  function setHush(list) { if (list.length) state.hush[hushKey()] = list; else delete state.hush[hushKey()]; }
+
   // How much of the degree is settled: credit points completed, or planned with a subject chosen, in a session it runs
   // in and within the session's load. What is still open, unplaced or flagged is the rest.
   function planReadiness(ctx) {
@@ -2032,8 +2088,9 @@
   function fixable(ctx) {
     if (state.load === 'PT') return [];
     const begun = ctxBegun(ctx);
-    const out = ctx.risks.notOffered.filter(function (s) { return orderIdx(s.year, s.session) >= begun; }).map(function (s) { return { s: s, why: 'not offered in ' + s.session }; });
-    ctx.risks.overload.forEach(function (l) {
+    const risks = shownRisks(ctx);
+    const out = risks.notOffered.filter(function (s) { return orderIdx(s.year, s.session) >= begun; }).map(function (s) { return { s: s, why: 'not offered in ' + s.session }; });
+    risks.overload.forEach(function (l) {
       if (orderIdx(l.year, l.session) < begun) return;
       let over = l.cp - l.cap;
       sortSlots(ctx.slots.filter(function (s) { return s.year === l.year && s.session === l.session && !s.done; })).reverse().forEach(function (s) {
@@ -2089,7 +2146,7 @@
   // What the checks found, in a few words each, and how many there are. Choices still open are counted apart, as they are
   // the student's to make rather than something wrong.
   function checkSummary(ctx) {
-    const r = ctx.risks;
+    const r = shownRisks(ctx);
     const parts = [];
     let n = 0;
     const add = function (count, html) { if (!count) return; n += count; parts.push(html); };
@@ -2104,12 +2161,13 @@
     if (r.cpShort || r.cpOver) n++;
     if (r.pending.length) parts.push('<b>' + r.pending.length + '</b> ' + (ctx.custom ? (r.pending.length === 1 ? 'open slot' : 'open slots') : (r.pending.length === 1 ? 'choice' : 'choices') + ' still open'));
     if (r.y2026.length) parts.push(r.y2026.length + ' using 2026 session data');
+    if (r.gone.length) parts.push(r.gone.length + ' dismissed');
     if (!parts.length) parts.push('Nothing flagged for this selection');
-    const sev = r.advisor.length || r.dupes.length || (ctx.custom && r.notOffered.length) ? 'adv-crit' : n || r.pending.length ? 'adv-warn' : 'adv-ok';
+    const sev = r.advisor.length || r.dupes.length || (ctx.custom && r.notOffered.length) ? 'adv-crit' : n || r.choices ? 'adv-warn' : 'adv-ok';
     return { n: n, open: r.pending.length, parts: parts, sev: sev, title: n ? plural(n, 'thing') + ' to check' : 'Nothing to check' };
   }
   function renderAdvisory(ctx) {
-    const r = ctx.risks;
+    const r = shownRisks(ctx);
     const sum = checkSummary(ctx);
     const ready = planReadiness(ctx);
     const fixes = fixable(ctx);
@@ -2123,43 +2181,53 @@
     const secs = [];
     const jump = function (s, label) { return '<button type="button" class="linkish" data-action="jump" data-slot="' + s.id + '">' + esc(label || s.code) + '</button>'; };
     const sec = function (id, title, body) { secs.push('<section class="adv-sec"' + (id ? ' id="' + id + '"' : '') + '><h3>' + title + '</h3><div>' + body + '</div></section>'); };
+    // each check has its own way to be dismissed: a cross on a chip, or the word beside a longer one
+    const dismiss = function (kind, x, word) {
+      const label = CHECKS[kind][1](x);
+      return '<button type="button" class="' + (word ? 'gi-x ck-word' : 'ck-x') + '" data-action="check-dismiss" data-key="' + esc(checkKey(kind, x)) + '" data-label="' + esc(label) + '" aria-label="Dismiss the check: ' + esc(label) + '" title="Dismiss this check">' + (word ? 'Dismiss' : '×') + '</button>';
+    };
+    const chip = function (s, note, title) { return '<button type="button" class="chipbtn" data-action="jump" data-slot="' + s.id + '"><code>' + esc(s.code || 'Open slot') + '</code>' + (title ? esc(s.title) + ' ' : '') + '<span>' + note + '</span></button>'; };
+    const chips = function (kind, inner) { return '<div class="chiplist">' + r[kind].map(function (x) { return '<span class="ck">' + inner(x) + dismiss(kind, x) + '</span>'; }).join('') + '</div>'; };
+    const group = function (kind, lead, text, inner) { return r[kind].length ? '<div class="ck-group"><p><b>' + lead + (text ? '.</b> ' + text : '</b>') + '</p>' + chips(kind, inner) + '</div>' : ''; };
+    const single = function (kind, html) { return r[kind] ? '<div class="ck-one"><p>' + html + '</p>' + dismiss(kind, r[kind], true) + '</div>' : ''; };
+    const inPlace = function (s) { return chip(s, where(s)); };
+    const notRun = group('notOffered', 'Not offered in the planned session', 'Move each to a session it runs in, or choose another subject.', inPlace);
     if (ctx.custom) {
-      const cpl = [];
-      cpl.push('<p><b>Placed ' + ctx.placedCP + ' of ' + ctx.plan.cp + ' CP.</b> ' + (r.pending.length ? plural(r.pending.length, 'open slot') + ' still to fill: ' + r.pending.map(function (s) { return jump(s, where(s)); }).join(', ') + '.' : 'Every slot has a subject.') + '</p>');
-      if (r.cpShort) cpl.push('<p><b>' + r.cpShort + ' CP short:</b> your slots add up to ' + ctx.totalCP + ' CP. Add slots or a year to reach ' + ctx.plan.cp + ' CP.</p>');
-      if (r.cpOver) cpl.push('<p><b>' + r.cpOver + ' CP over:</b> the subjects placed total ' + ctx.placedCP + ' CP, more than the ' + ctx.plan.cp + ' CP the degree requires.</p>');
-      if (r.overload.length) cpl.push('<p><b>Over the load set for the session:</b> ' + r.overload.map(function (l) { return 'Year ' + l.year + ' ' + l.session + ' (' + l.cp + ' of ' + l.cap + ' CP)'; }).join('; ') + '. More than 40 CP in a session needs approval from the university.</p>');
-      if (r.dupes.length) cpl.push('<p><b>Listed more than once:</b> ' + r.dupes.map(function (d) { return esc(d.code) + ' (' + d.slots.map(function (s) { return jump(s, where(s)); }).join(', ') + ')'; }).join('; ') + '. A subject counts towards your degree only once.</p>');
-      if (r.notOffered.length) cpl.push('<p><b>Not offered in the planned session:</b> ' + r.notOffered.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join('; ') + '. Move it to a session it runs in, or choose another subject.</p>');
-      if (r.replaced.length) cpl.push('<p><b>Changed from the template:</b> ' + r.replaced.map(function (s) { return esc(s.replaced.code) + ' → ' + (s.pending ? 'open slot' : jump(s)) + ' (' + where(s) + ')'; }).join('; ') + '. Check the degree\'s rules still allow it.</p>');
-      sec('risk-cp', 'Credit points and load', cpl.join(''));
+      sec('risk-cp', 'Credit points and load', '<p><b>Placed ' + ctx.placedCP + ' of ' + ctx.plan.cp + ' CP.</b>' + (r.pending.length ? '' : ' Every slot has a subject.') + '</p>' +
+        single('choices', '<b>' + plural(r.pending.length, 'open slot') + ' still to fill:</b> ' + r.pending.map(function (s) { return jump(s, where(s)); }).join(', ') + '.') +
+        single('cpShort', '<b>' + r.cpShort + ' CP short:</b> your slots add up to ' + ctx.totalCP + ' CP. Add slots or a year to reach ' + ctx.plan.cp + ' CP.') +
+        single('cpOver', '<b>' + r.cpOver + ' CP over:</b> the subjects placed total ' + ctx.placedCP + ' CP, more than the ' + ctx.plan.cp + ' CP the degree requires.') +
+        group('overload', 'Over the load set for the session', 'More than 40 CP in a session needs approval from the university.', function (l) { return '<span class="chipbtn"><code>Year ' + l.year + ' ' + l.session + '</code><span>' + l.cp + ' of ' + l.cap + ' CP</span></span>'; }) +
+        group('dupes', 'Listed more than once', 'A subject counts towards your degree only once.', function (d) { return '<span class="chipbtn"><code>' + esc(d.code) + '</code>' + d.slots.map(function (s) { return jump(s, where(s)); }).join(' ') + '</span>'; }) +
+        notRun +
+        group('replaced', 'Changed from the template', 'Check the degree\'s rules still allow it.', function (s) { return chip(s, 'in place of ' + esc(s.replaced.code) + ', ' + where(s)); }));
     }
-    sec('risk-advisor', 'Prerequisite notes', r.advisor.length ? '<ul>' + r.advisor.map(function (a) {
+    if (r.advisor.length || !ctx.risks.advisor.length) sec('risk-advisor', 'Prerequisite notes', r.advisor.length ? '<ul>' + r.advisor.map(function (a) {
       const kind = (a.note.majorKind || '').replace('Testamur ', '').toLowerCase();
       const scope = a.applies
         ? '<span class="note-scope">' + (a.note.major ? 'Applies to your ' + esc(kind) : 'Applies to this degree') + '</span>'
         : a.note.deg
           ? '<span class="note-scope related">From the ' + esc(a.note.deg) + ' guide' + (a.note.major ? ' (' + esc(a.note.major) + ' ' + esc(kind) + ')' : '') + '</span>'
           : '<span class="note-scope related">Flagged for the ' + esc(a.note.major) + ' ' + esc(kind) + '; ' + esc(a.note.subject) + ' is also in your pathway</span>';
-      return '<li>' + (a.flagSlot ? '<button type="button" class="where" data-action="jump" data-slot="' + a.flagSlot.id + '">' + where(a.flagSlot) + '</button>' : '<span class="where">Not in your plan</span>') + scope +
-        '<p>' + esc(a.note.text) + '</p>' + (a.hint ? '<span class="hint">' + (a.resolvedByChoice ? '<b>Your choice helps:</b> ' : '<b>From your plan:</b> ') + esc(a.hint) + '</span>' : '') + '</li>';
+      return '<li class="ck-one"><div>' + (a.flagSlot ? '<button type="button" class="where" data-action="jump" data-slot="' + a.flagSlot.id + '">' + where(a.flagSlot) + '</button>' : '<span class="where">Not in your plan</span>') + scope +
+        '<p>' + esc(a.note.text) + '</p>' + (a.hint ? '<span class="hint">' + (a.resolvedByChoice ? '<b>Your choice helps:</b> ' : '<b>From your plan:</b> ') + esc(a.hint) + '</span>' : '') + '</div>' + dismiss('advisor', a, true) + '</li>';
     }).join('') + '</ul>' : '<p>The workbook flags no prerequisite gaps for this selection.</p>');
     if (r.tbc.length) {
       sec('risk-tbc', '2027 sessions TBC',
         '<p>WSLSA placed these subjects in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
-        '<div class="chiplist">' + r.tbc.map(function (s) {
-          return '<button type="button" class="chipbtn" data-action="jump" data-slot="' + s.id + '"><code>' + esc(s.code) + '</code>' + esc(s.title) + ' <span>' + where(s) + (s.chosen ? ' · your choice' : '') + '</span></button>';
-        }).join('') + '</div>');
+        chips('tbc', function (s) { return chip(s, where(s) + (s.chosen ? ' · your choice' : ''), true); }));
     }
-    const checks = [];
-    if (r.summer.length) checks.push('<p><b>Summer subjects:</b> ' + r.summer.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join(', ') + '. The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a>.</p>');
-    if (state.campus && r.campus.length) checks.push('<p><b>Not at ' + esc(META.campuses[state.campus]) + ' or online:</b> ' + r.campus.map(function (s) { return jump(s) + ' (' + s.offer.codes.join(' ') + ', ' + where(s) + ')'; }).join('; ') + '.</p>');
-    if (state.campus && r.onlineOnly.length) checks.push('<p><b>Online only for you:</b> ' + r.onlineOnly.map(function (s) { return esc(s.code); }).join(', ') + '.</p>');
-    if (r.y2026.length) checks.push('<p><b>2026 session data shown:</b> ' + r.y2026.map(function (s) { return esc(s.code) + ' ' + esc(s.title) + ' (' + where(s) + ')'; }).join('; ') + '.</p>');
-    if (r.notOffered.length && !ctx.custom) checks.push('<p><b>Not offered in the planned session:</b> ' + r.notOffered.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join('; ') + '.</p>');
-    if (r.unlisted.length) checks.push('<p><b>Check sessions in the Handbook:</b> ' + r.unlisted.map(function (s) { return jump(s) + ' (' + where(s) + ')'; }).join(', ') + '. ' + (ctx.custom ? 'These come from the WSU subject list or were typed in by hand, so there is no session or campus data: confirm they run in the session shown.' : 'The WSU subject list has no session or campus data, so confirm these electives run in the session shown.') + '</p>');
-    if (r.pending.length && !ctx.custom) checks.push('<p><b>Still to choose:</b> ' + r.pending.map(function (s) { return jump(s, where(s)); }).join(', ') + '.</p>');
-    if (checks.length) sec('', ctx.custom ? 'Campus and session checks' : 'Campus and choice checks', checks.join(''));
+    const checks = group('summer', 'Summer subjects', 'The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, contact the Law Enquiry Team at <a href="mailto:' + LAW_ENQUIRY + '">' + LAW_ENQUIRY + '</a>.', inPlace) +
+      (state.campus ? group('campus', 'Not at ' + esc(META.campuses[state.campus]) + ' or online', '', function (s) { return chip(s, s.offer.codes.join(' ') + ', ' + where(s)); }) + group('onlineOnly', 'Online only for you', '', inPlace) : '') +
+      group('y2026', '2026 session data shown', '', inPlace) + (ctx.custom ? '' : notRun) +
+      group('unlisted', 'Check sessions in the Handbook', ctx.custom ? 'These come from the WSU subject list or were typed in by hand, so there is no session or campus data: confirm they run in the session shown.' : 'The WSU subject list has no session or campus data, so confirm these electives run in the session shown.', inPlace) +
+      (ctx.custom ? '' : single('choices', '<b>Still to choose:</b> ' + r.pending.map(function (s) { return jump(s, where(s)); }).join(', ') + '.'));
+    if (checks) sec('', ctx.custom ? 'Campus and session checks' : 'Campus and choice checks', checks);
+    if (r.gone.length) {
+      sec('risk-gone', 'Dismissed', '<p>These are off this page and out of its count. They still print in your PDF, and the percentage ready does not change.</p><div class="chiplist">' + r.gone.map(function (g) {
+        return '<span class="ck is-gone"><span class="chipbtn">' + esc(g.label) + '</span><button type="button" class="ck-x ck-back" data-action="check-restore" data-key="' + esc(g.key) + '" data-label="' + esc(g.label) + '" aria-label="Restore the check: ' + esc(g.label) + '">Restore</button></span>';
+      }).join('') + '</div>' + (r.gone.length > 1 ? '<button type="button" class="text-btn strong ck-all" data-action="check-restore">Restore all ' + r.gone.length + '</button>' : ''));
+    }
 
     setHTML($('#advisory'), '<div class="advisory ' + sum.sev + '" id="advisory-box"><div class="sheet-head"><div><h2 id="checks-heading" tabindex="-1">' + sum.title + '</h2><p class="adv-counts">' + sum.parts.join(' · ') + '</p></div>' +
       '<div class="ready" style="--p:' + ready.pct + '" title="' + readyTip + '"><i aria-hidden="true"></i><span class="adv-ready"><b>' + ready.pct + '%</b> ready</span></div></div>' +
@@ -2295,7 +2363,7 @@
     if (pre && !s.done && !s.pending && LEGACY_OF[s.code]) flags.push(flag('flag-legacy', 'Replaces ' + LEGACY_OF[s.code], 'The subject to enrol in by then, in place of ' + LEGACY_OF[s.code] + ' ' + LEGACY[LEGACY_OF[s.code]] + (PHASE_YEAR[LEGACY_OF[s.code]] ? ', last offered ' + PHASE_YEAR[LEGACY_OF[s.code]] : '')));
     if (s.listSubject) flags.push(flag('flag-2026', 'WSU subject list', 'Added from the WSU subject list'));
     if (offCampus) flags.push(flag('flag-campus', 'Not at ' + state.campus));
-    if (ctx.risks.advisor.some(function (a) { return a.flagSlot === s; })) flags.push('<button type="button" class="flag flag-warn" data-action="open-advisory">Check prerequisite</button>');
+    if (shownRisks(ctx).advisor.some(function (a) { return a.flagSlot === s; })) flags.push('<button type="button" class="flag flag-warn" data-action="open-advisory">Check prerequisite</button>');
     if (live && s.offer.none && !s.pending) flags.push(flag('flag-warn', 'Not offered this session'));
     if (s.auto) flags.push(flag('flag-2026', 'Only option', 'Only option listed for this ' + s.session + ' slot'));
     // a subject its degree lists in two pools can count towards either
@@ -5180,7 +5248,7 @@
   let historyView = null;
   let historyNote = '';
   let historyMerge = '';
-  function planPart() { return JSON.stringify({ picks: state.picks, done: state.done, custom: state.custom, edits: state.edits, cohortFor: state.cohortFor, began: state.began }); }
+  function planPart() { return JSON.stringify({ picks: state.picks, done: state.done, custom: state.custom, edits: state.edits, cohortFor: state.cohortFor, began: state.began, hush: state.hush }); }
   // which plan was on screen travels with it, so an undo always shows the plan it changed
   function viewPart() { return { mode: state.mode, degree: state.degree, majorFor: Object.assign({}, state.majorFor), load: state.load }; }
   function noteChange(label, merge) {
@@ -5230,6 +5298,7 @@
     state.custom = plan.custom;
     state.edits = plan.edits || {};
     state.cohortFor = plan.cohortFor || {};
+    state.hush = plan.hush || {};
     if (plan.began) state.began = plan.began;
     state.mode = entry.view.mode;
     state.degree = entry.view.degree;
@@ -5258,7 +5327,7 @@
   // what the Action needed view shows, and what the advisory counts: nothing here is about a finished subject
   function actionSlots(ctx) {
     const out = {};
-    const r = ctx.risks;
+    const r = shownRisks(ctx);
     const add = function (list) { list.forEach(function (s) { if (!s.done) out[s.id] = 1; }); };
     [r.pending, r.tbc, r.notOffered, r.campus, r.summer, r.unlisted].forEach(add);
     r.advisor.forEach(function (a) { if (a.flagSlot) add([a.flagSlot]); });
@@ -6066,6 +6135,7 @@
   // Starts a plan again from its template or empty slots, in the Handbook structure it is shown in.
   function rebuildCustom() {
     const plan = editPlan();
+    delete state.hush[hushKey()];
     const cohort = cohortOf(plan);
     // a pre-2027 plan keeps the year the student started, and is laid out from it
     plan.start = cohort === 'pre2027' ? plan.start || state.began : 0;
@@ -6197,6 +6267,8 @@
     const addSummer = summerY && plan.slots.length < MAX_SLOTS && !plan.slots.some(function (x) { return x.y === summerY && x.s === 'Summer'; });
     if (addSummer) plan.slots.push(emptyCSlot(summerY, 'Summer'));
     state.custom = plan;
+    // a new plan starts with every check showing
+    if (start !== 'keep') delete state.hush.custom;
     state.mode = 'custom';
     closeModal();
     render();
@@ -6894,6 +6966,7 @@
     if (!p) return;
     noteChange('imported your progress');
     state.custom = p.plan;
+    delete state.hush.custom;
     state.mode = 'custom';
     ui.folded = null;
     if (p.tdeg) { state.degree = p.tdeg.code; state.majorFor[p.tdeg.code] = p.tpl; }
@@ -7615,6 +7688,7 @@
           if (cohortOf(state.edits[key]) === 'pre2027') state.cohortFor[key] = 'pre2027'; else delete state.cohortFor[key];
         }
         delete state.picks[key];
+        delete state.hush[key];
         delete state.done[key];
         delete state.edits[key];
         ui.folded = null;
@@ -7884,6 +7958,27 @@
       }
       case 'guide-fill': addFromGuide(lastCtx.guide.items.map(function (r, i) { return i; }), ''); break;
       case 'plan-fix': fixPlan(); break;
+      case 'check-dismiss': {
+        const spot = Array.from(document.querySelectorAll('#advisory [data-action="check-dismiss"]')).indexOf(el);
+        noteChange('dismissed the check ' + el.dataset.label);
+        setHush((state.hush[hushKey()] || []).concat(el.dataset.key));
+        renderMoving(function () {
+          // the keyboard goes on to the next check, so several can be dismissed in a row
+          const left = document.querySelectorAll('#advisory [data-action="check-dismiss"]');
+          (left[Math.min(spot, left.length - 1)] || $('#checks-heading')).focus({ preventScroll: true });
+        });
+        toast(el.dataset.label + ' dismissed. You can restore it from the end of this page.', { action: 'undo', label: 'Undo' });
+        break;
+      }
+      case 'check-restore': {
+        const key = el.dataset.key;
+        // Restore all brings back everything listed; one Restore brings back its own check
+        noteChange(key ? 'restored the check ' + el.dataset.label : 'restored the dismissed checks');
+        setHush(key ? (state.hush[hushKey()] || []).filter(function (k) { return k !== key; }) : []);
+        renderMoving(function () { ($('#risk-gone [data-action="check-restore"]') || $('#checks-heading')).focus({ preventScroll: true }); });
+        toast(key ? el.dataset.label + ' restored.' : 'Dismissed checks restored.', { action: 'undo', label: 'Undo' });
+        break;
+      }
       case 'pre-tab': {
 ui.tab = ui.degreeTab = 'pre2027';
         if (ui.page === 'degree') renderDetails(lastCtx);

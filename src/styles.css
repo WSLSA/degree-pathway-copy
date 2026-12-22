@@ -630,6 +630,20 @@ body.guide-pinned { padding-bottom: 40vh; }
 .adv-sec p:last-child { margin-bottom: 0; }
 .adv-sec ul { display: grid; gap: 20px; margin: 0; padding: 0; list-style: none; }
 .adv-sec li p { margin: 5px 0 0; }
+.ck-group + .ck-group, .ck-group + .ck-one, .ck-one + .ck-group, .adv-sec p + .ck-group, .adv-sec p + .ck-one { margin-top: 18px; }
+.ck-group > p { margin-bottom: 8px; }
+.ck-one { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 24px; }
+.ck-one > :first-child { min-width: 0; }
+.ck-one .ck-word { flex: none; min-height: 26px; margin-top: -1px; text-decoration: underline; text-decoration-color: var(--hairline-2); text-underline-offset: 3px; }
+.ck { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid var(--line-gold); border-radius: 3px; background: var(--gold-tint); }
+.ck .chipbtn { min-width: 0; border: 0; background: none; text-align: left; }
+.ck button.chipbtn:hover code { text-decoration: underline; text-underline-offset: 3px; }
+.ck-x { flex: none; min-width: 28px; padding: 0 8px; border: 0; border-left: 1px solid var(--line-gold); background: none; color: var(--muted); font-size: 16px; line-height: 1; }
+.ck-x:hover { background: var(--crimson); color: #fff; }
+.ck.is-gone { border-color: var(--hairline-2); background: none; }
+.ck.is-gone .chipbtn { color: var(--muted); }
+.ck-back { border-left-color: var(--hairline-2); color: var(--crimson); font-weight: 600; font-size: 13px; }
+.ck-all { margin-top: 12px; }
 .note-scope { color: var(--crimson-ink); font-weight: 600; font-size: 14px; }
 .note-scope.related { color: var(--slate); }
 .where { display: inline-block; min-height: 24px; margin-right: 10px; padding: 1px 8px; border: 1px solid var(--hairline-2); border-radius: 3px; background: var(--surface); color: var(--ink); font-size: 13px; }
@@ -943,6 +957,8 @@ html.vt-cards .gridbar.is-searching { view-transition-name: wslsa-bar; }
 @media (pointer: coarse) {
   .tick { width: 40px; height: 40px; margin: -8px; }
   .subj-more, .dots, .year-toggle { width: 38px; height: 38px; margin: -5px -6px -5px 0; }
+  .ck-x { min-width: 38px; min-height: 36px; }
+  .ck-one .ck-word { min-height: 36px; margin-top: -6px; }
   .text-btn, .chip, .select-btn, .tool-btn, .move-sel, .type-sel, .load-btn, .inline-opt, .gi-x, .pre-st, .legend-box > summary, .foot-links a, .enq-more > summary, .plan-badge, .assign-btn { min-height: 36px; }
   .pill[role="button"] { min-width: 30px; height: 30px; }
   button.flag { min-height: 32px; }
