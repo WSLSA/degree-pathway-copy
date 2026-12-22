@@ -2,7 +2,7 @@
   "name": "wslsa-2027-pathway-explorer",
   "version": "1.0.0",
   "private": true,
-  "description": "Interactive 2027 degree pathway explorer and PDF guide generator built from the WSLSA Degree Guides 2027 workbook.",
+  "description": "Plan a Western Sydney University law degree session by session, in the 2027 or pre-2027 Handbook, and save it as a PDF.",
   "scripts": {
     "extract": "python3 scripts/extract_workbook.py",
     "validate": "python3 scripts/validate_data.py",

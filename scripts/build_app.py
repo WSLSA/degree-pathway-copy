@@ -36,6 +36,7 @@ OPTION_FIELDS = ["degree", "degreeLabel", "majorLabel", "majorCode", "majorName"
 # The guides workbook introduces each pathway as a plan prepared by WSLSA. On the site the plan is the student's own, and
 # the pathway is where it starts, so the build says so. Fails if the workbook's wording changes, so it is looked at again.
 WORDING = [
+    (" data, as used in the WSLSA 2027 Degree Guide.", " data."),
     ("The recommended pathway is a WSLSA-prepared plan, not an official WSU sequence:",
      "The pathway is a starting point for you to customise, not an official WSU sequence:"),
     ("Pathways are WSLSA-prepared from the 2027 Student Handbook, not official WSU sequences.",
@@ -46,7 +47,7 @@ WORDING = [
 def reworded(text):
     for old, new in WORDING:
         text = text.replace(old, new)
-    if "WSLSA-prepared" in text:
+    if "WSLSA-prepared" in text or "Degree Guide" in text:
         raise SystemExit("The workbook describes a pathway in new words, so WORDING in build_app.py needs a look: " + text)
     return text
 
@@ -69,8 +70,7 @@ def payload(d):
                           s["cp"], s["notes"], s["kind"], s.get("pool"),
                           [[o["code"], o["title"], o["tbcFlag"]] for o in s["options"]] if s.get("options") else None]
                          for s in slots]
-    meta = {k: d["meta"][k] for k in ("title", "explorerIntro", "overviewNote", "legend", "campuses",
-                                      "sourceWorkbook", "extractedOn", "counts")}
+    meta = {k: d["meta"][k] for k in ("explorerIntro", "legend", "campuses", "extractedOn", "counts")}
     meta["explorerIntro"] = reworded(meta["explorerIntro"])
     meta["subjectList"] = d["meta"].get("subjectList")
     return {

@@ -1,4 +1,4 @@
-/* WSLSA 2027 Degree Guide: print / PDF document styles, aligned with wslsa.com.au.
+/* Print / PDF document styles, aligned with wslsa.com.au.
    The same .pdoc markup renders in the on-screen A4 preview and in the print engine. Sizes are in
    mm/pt so output is vector-sharp. Colours are fixed and forced with print-color-adjust so the
    burgundy, gold and unit-type accents survive "Save as PDF". Margins: 10 mm (A4). */

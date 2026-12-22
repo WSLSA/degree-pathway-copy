@@ -953,7 +953,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await read(RESULTS, 'results.pdf');
   await pr.clickRaw('#pp-cohort-2027');
   const as2027 = await pr.innerText('#progress-results');
-  check(await pr.isChecked('#pp-cohort-2027') && /under the pre-2027 structure, so with the structure chosen here the rest follows the WSLSA 2027 pathway/.test(as2027), 'choosing the 2027 structure should say the audit lists are set aside');
+  check(await pr.isChecked('#pp-cohort-2027') && /under the pre-2027 structure, so with the structure chosen here the rest follows the 2027 pathway/.test(as2027), 'choosing the 2027 structure should say the audit lists are set aside');
   await pr.click('#progress-apply');
   const neu = await prPlan();
   const ng = await pr.evaluate(() => WSLSA.guide());
@@ -3023,8 +3023,13 @@ async function renderPdf(page, key, mode, orient, file) {
       llb: c.slots.filter(llb).length, total: c.totalCP, guide: c.guide ? c.guide.items.length : 0, edit: !!c.edit,
     };
   });
-  check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/students/dates"]', l => l.target === '_blank' && /Semester and session dates/.test(l.textContent)), 'More should link to the university\'s semester and session dates');
+  check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/students/academic-calendar/2027-academic-year-dateline"]', l => l.target === '_blank' && /Semester and session dates/.test(l.textContent)), 'More should link to the university\'s semester and session dates');
   check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/future/study/application-pathways/the-college/modular-learning/coaches-and-advisors"]', l => l.target === '_blank' && /^Success Coaches/.test(l.textContent)), 'More should link to the Success Coaches');
+  // the Handbook is the source the site credits, so nothing names the old Degree Guides
+  const guides = /degree guides?\b|WSLSA guides?\b|2027 guides?\b|\bworkbook\b|WSLSA[- ]prepared/i;
+  const named = (fs.readFileSync(BUILD, 'utf8').match(new RegExp('.{0,40}(?:' + guides.source + ').{0,30}', 'i')) || [''])[0];
+  check(!named, 'nothing in the page should mention the Degree Guides, got ' + named);
+  check(/^© 2027 Western Sydney Law Students' Association Inc\./.test(await hb.textContent('.foot-base')), 'the footer should carry the 2027 copyright line');
   // a slot added as any WSU subject is set right as an LLB Alternate on the card itself, with no need to remove it
   await hb.click('#year-1 .session[data-s="Autumn"] .add-menu [data-action="cadd"]:not([data-o])');
   const wrong = await hb.evaluate(() => { const c = WSLSA.context(); return c.slots[c.slots.length - 1].id; });

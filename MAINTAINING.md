@@ -1,6 +1,6 @@
-# Maintainer notes: WSLSA 2027 Degree Pathway Explorer
+# Maintainer notes: WSLSA Degree Explorer
 
-An interactive degree pathway explorer and PDF guide generator for Western Sydney University law students, built entirely from the Western Sydney Law Students' Association **WSLSA Degree Guides 2027** workbook (2027 Student Handbook data).
+An interactive degree pathway explorer for Western Sydney University law students, built from 2027 Student Handbook data (the source workbook in `data/source/`). The site credits the Handbook as its source and does not mention the workbook, so `WORDING` in `scripts/build_app.py` takes its name out of the text it supplies.
 
 **Live site: https://wslsa.github.io/degree-pathway-copy/** (works on phones, tablets and computers).
 

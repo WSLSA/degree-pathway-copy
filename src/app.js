@@ -1,6 +1,6 @@
 /* WSLSA Degree Explorer.
-   All data comes from the embedded JSON payload built by scripts/build_app.py from the WSLSA 2027
-   Degree Guides workbook. No network calls; state lives in localStorage and the URL hash. */
+   All data comes from the embedded JSON payload built by scripts/build_app.py from the
+   2027 Handbook data in data/. No network calls; state lives in localStorage and the URL hash. */
 (function () {
   'use strict';
 
@@ -13,11 +13,11 @@
   const CAMPUS_NAMES = Object.assign({}, META.campuses, { TBC: 'Session not yet published for 2027' });
   const PRIMARY_CAMPUSES = ['PS', 'CA', 'PC', 'HA', 'BC', 'PE', 'LC'];
   const SESSIONS = ['Autumn', 'Spring'];
-  // Students can add a Summer session after Spring in any year of their own plan. The 2027 guides
+  // Students can add a Summer session after Spring in any year of their own plan. The 2027 data
   // publish Autumn and Spring offerings only, so Summer subjects carry no session or campus data.
   const PLAN_SESSIONS = ['Autumn', 'Spring', 'Summer'];
   const LOAD_CP = { FT: 40, PT: 20 };
-  // The intake these guides are for. It is read while a saved plan loads (a plan with past years goes by the year
+  // The intake the 2027 pathways are for. It is read while a saved plan loads (a plan with past years goes by the year
   // the student started), so it is declared here, before the plan is read.
   const START_YEAR = 2027;
   // The start years offered with the Pre-2027 Handbook, and the one it opens on. A student who started in 2025 meets
@@ -86,7 +86,7 @@
   }
 
   const DEG = {};
-  const GLOBAL_BY_CODE = {}; // every subject in the workbook, across all degrees
+  const GLOBAL_BY_CODE = {}; // every subject in the data, across all degrees
   const DEGREES = RAW.degrees.map(function (d) {
     d.catalogue = d.catalogue.map(function (r) {
       return { component: r[0], level: r[1], code: r[2], title: r[3], autumn: r[4], spring: r[5], cp: r[6], source: r[7] };
@@ -146,7 +146,7 @@
       (PRE_FOR[code] = PRE_FOR[code] || []).push({ program: p.program, title: p.title, name: s.name + (seen[s.name] > 1 ? ' (' + seen[s.name] + ')' : ''), cp: s.cp, ok: s.ok, rows: s.rows.map(function (r) { return { y: r[0], s: r[1] === 'A' ? 'Autumn' : r[1] === 'S' ? 'Spring' : 'Summer', code: r[2], title: r[3], cp: r[4], options: r[5] || null }; }) });
     });
   });
-  // the session a subject sat in on those sequences, for subjects the 2027 guides have no session for, and the
+  // the session a subject sat in on those sequences, for subjects the 2027 data has no session for, and the
   // titles of subjects they name that the 2027 lists do not
   const PRE_SESSION = {};
   PRE.programs.forEach(function (p) {
@@ -162,7 +162,7 @@
     });
   });
   const PICK_LIMIT = 60;
-  // Elective slots take any WSU subject: every workbook subject (with its 2027 sessions) plus the subject list.
+  // Elective slots take any WSU subject: every subject in the data (with its 2027 sessions) plus the subject list.
   const ANY_SUBJECTS = Object.keys(GLOBAL_BY_CODE).map(function (code) {
     const c = GLOBAL_BY_CODE[code];
     return { code: code, title: c.title, level: c.level || 'Level ' + code.charAt(5), lv: +code.charAt(5), handbook: true };
@@ -191,7 +191,7 @@
   function globalList() {
     if (!GLOBAL_LIST) {
       GLOBAL_LIST = Object.keys(GLOBAL_BY_CODE).sort().map(function (code) {
-        return Object.assign({}, GLOBAL_BY_CODE[code], { component: 'In the 2027 degree guides' });
+        return Object.assign({}, GLOBAL_BY_CODE[code], { component: 'In the 2027 Handbook' });
       });
     }
     return GLOBAL_LIST;
@@ -382,7 +382,7 @@
     return Math.min(MAX_CP, Math.max(10, Math.round((+v || 0) / 10) * 10));
   }
   // One slot of a custom plan. Titles are stored only for subjects typed in by hand; every other
-  // title comes from the workbook or the subject list so a shared link cannot rename a real subject.
+  // title comes from the data or the subject list so a shared link cannot rename a real subject.
   function sanitiseCSlot(x, tpl) {
     if (!x || typeof x !== 'object') return null;
     const y = Math.floor(+x.y);
@@ -1014,7 +1014,7 @@
       if (!at) return r;
       const moved = { year: at.year, session: at.session, slot: at.slot };
       if (isNewCore(r)) return Object.assign({}, llb, { id: r.id, cp: r.cp, newCore: r }, moved);
-      // a subject moved to the other session type goes by what the guides list for it there
+      // a subject moved to the other session type goes by what the data lists for it there
       return Object.assign({}, r, moved, at.session !== r.session && r.kind === 'fixed' ? { offered: sessionValue(GLOBAL_BY_CODE[r.code] || { autumn: '', spring: '' }, at.session) } : null);
     }));
   }
@@ -1359,7 +1359,7 @@
     const deg = Object.assign({}, tdeg || BLANK_DEG, {
       code: plan.code || 'Custom', title: customName(plan, tdeg), cp: plan.cp, ftYears: plan.cp / 80, ptYears: plan.cp / 40,
       catalogue: tdeg ? tdeg.catalogue : globalList(),
-      catalogueNote: tdeg ? tdeg.catalogueNote : 'Every subject in the 2027 WSLSA degree guides, with its published sessions. Search to include the WSU subject list.',
+      catalogueNote: tdeg ? tdeg.catalogueNote : 'Every subject from the 2027 Handbook degrees here, with its published sessions. Search to include the WSU subject list.',
     });
     const opt = topt || BLANK_OPT;
     const origById = {};
@@ -1663,7 +1663,7 @@
     }
     return Object.keys(years).map(Number).sort(function (a, b) { return a - b; }).map(function (y) { return years[y]; });
   }
-  // Calendar dates assume a start in Autumn 2027 (START_YEAR), the intake these guides are for, except in a plan
+  // Calendar dates assume a start in Autumn 2027 (START_YEAR), the intake the 2027 pathways are for, except in a plan
   // imported from a student's results, which starts the year they did. Summer runs over the break after
   // Spring, so it spans two calendar years.
   function planStart() { const p = editPlan(); return (p ? p.start : guideStart(currentKey())) || START_YEAR; }
@@ -1773,8 +1773,8 @@
   }
 
   function customWhy(ctx) {
-    return '<b>Your own progression.</b> Set the credit points your degree needs, then fill each session with any WSU subject. Subjects from the 2027 WSLSA guides show their published sessions and campuses; subjects from the WSU subject list or typed in yourself need checking in the Handbook.' +
-      ' Add a Summer session to any year to take a subject over the break or bring one forward; the guides have no Summer data, so check each Summer subject in the Handbook.' +
+    return '<b>Your own progression.</b> Set the credit points your degree needs, then fill each session with any WSU subject. Subjects from the 2027 Handbook degrees here show their published sessions and campuses; subjects from the WSU subject list or typed in yourself need checking in the Handbook.' +
+      ' Add a Summer session to any year to take a subject over the break or bring one forward; there is no Summer data here, so check each Summer subject in the Handbook.' +
       (ctx.tdeg ? ' This plan started from the ' + esc(tplLabel(ctx.plan.tpl)) + ' pathway, and anything you change or choose turns gold.' : '') +
       ' It is your own plan, made with a resource created by WSLSA, so confirm it with the Academic Program Advisor before you enrol.';
   }
@@ -1841,7 +1841,7 @@
     }
     $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + d.code + '</span>' +
       '<span class="hero-pill pbadge">' + (o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single pathway') + '</span>' +
-      (ctx.edit ? '<span class="hero-pill pbadge-edit" title="Your changes to this pathway are kept in this browser. Reset to default sequence in Plan tools puts the WSLSA order back.">Edited by you</span>' : '') +
+      (ctx.edit ? '<span class="hero-pill pbadge-edit" title="Your changes to this pathway are kept in this browser. Reset to default sequence in Plan tools puts the original order back.">Edited by you</span>' : '') +
       (ctxCohort(ctx) === 'pre2027' ? '<button type="button" class="hero-pill pbadge-pre" data-action="pre-tab" title="' + esc(COHORT_LABEL.pre2027) + '. Press to see the University\'s pre-2027 sequence.">Pre-2027 structure</button>' : '') + heroPills(ctx) + why('Why this pathway?');
     document.title = 'WSLSA Degree Explorer · ' + d.code + ' ' + d.title + (ctx.edit ? ' (edited)' : '');
   }
@@ -2210,17 +2210,17 @@
       const scope = a.applies
         ? '<span class="note-scope">' + (a.note.major ? 'Applies to your ' + esc(kind) : 'Applies to this degree') + '</span>'
         : a.note.deg
-          ? '<span class="note-scope related">From the ' + esc(a.note.deg) + ' guide' + (a.note.major ? ' (' + esc(a.note.major) + ' ' + esc(kind) + ')' : '') + '</span>'
+          ? '<span class="note-scope related">From the notes for ' + esc(a.note.deg) + (a.note.major ? ' (' + esc(a.note.major) + ' ' + esc(kind) + ')' : '') + '</span>'
           : '<span class="note-scope related">Flagged for the ' + esc(a.note.major) + ' ' + esc(kind) + '; ' + esc(a.note.subject) + ' is also in your pathway</span>';
       return '<li class="ck-one"><div>' + (a.flagSlot ? '<button type="button" class="where" data-action="jump" data-slot="' + a.flagSlot.id + '">' + where(a.flagSlot) + '</button>' : '<span class="where">Not in your plan</span>') + scope +
         '<p>' + esc(a.note.text) + '</p>' + (a.hint ? '<span class="hint">' + (a.resolvedByChoice ? '<b>Your choice helps:</b> ' : '<b>From your plan:</b> ') + esc(a.hint) + '</span>' : '') + '</div>' + dismiss('advisor', a, true) + '</li>';
-    }).join('') + '</ul>' : '<p>The workbook flags no prerequisite gaps for this selection.</p>');
+    }).join('') + '</ul>' : '<p>No prerequisite gaps are flagged for this selection.</p>');
     if (r.tbc.length) {
       sec('risk-tbc', '2027 sessions TBC',
         '<p>These subjects are placed in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
         chips('tbc', function (s) { return chip(s, where(s) + (s.chosen ? ' · your choice' : ''), true); }));
     }
-    const checks = group('summer', 'Summer subjects', 'The 2027 guides list Autumn and Spring sessions only, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, lodge a ' + westernNow() + ' ticket with the School of Law.', inPlace) +
+    const checks = group('summer', 'Summer subjects', 'Only Autumn and Spring sessions are listed here, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, lodge a ' + westernNow() + ' ticket with the School of Law.', inPlace) +
       (state.campus ? group('campus', 'Not at ' + esc(META.campuses[state.campus]) + ' or online', '', function (s) { return chip(s, s.offer.codes.join(' ') + ', ' + where(s)); }) + group('onlineOnly', 'Online only for you', '', inPlace) : '') +
       group('y2026', '2026 session data shown', '', inPlace) + (ctx.custom ? '' : notRun) +
       group('unlisted', 'Check sessions in the Handbook', ctx.custom ? 'These come from the WSU subject list or were typed in by hand, so there is no session or campus data: confirm they run in the session shown.' : 'The WSU subject list has no session or campus data, so confirm these electives run in the session shown.', inPlace) +
@@ -2381,10 +2381,10 @@
   }
   function slotOffer(s, ctx) {
     if (s.pending || s.done) return '';
-    // a session that has begun shows no 2027 offering: what ran then is not what the 2027 guides list
+    // a session that has begun shows no 2027 offering: what ran then is not what the 2027 data lists
     if (ctx && orderIdx(s.year, s.session) < ctxBegun(ctx)) return '';
-    if (s.session === 'Summer') return '<span class="muted small" title="The 2027 guides list Autumn and Spring sessions only">Check Handbook</span>';
-    if (s.legacy) return '<span class="muted small" title="A pre-2027 subject: the 2027 guides do not list its sessions">Check Handbook</span>';
+    if (s.session === 'Summer') return '<span class="muted small" title="Only Autumn and Spring sessions are listed here">Check Handbook</span>';
+    if (s.legacy) return '<span class="muted small" title="A pre-2027 subject: its 2027 sessions are not listed here">Check Handbook</span>';
     if (s.listSubject) return '<span class="muted small" title="The WSU subject list has no session or campus data">Check Handbook</span>';
     return pillsFor(s.offer);
   }
@@ -2402,7 +2402,7 @@
     else if (s.kind === 'option') out.push(tool('picker-open', 'Swap', 'Swap ' + name + ' for another option of your major'));
     else if (s.kind === 'fixed' && !pt) out.push(tool('change-open', 'Change', 'Change or replace ' + name + ' with another subject'));
     if ((choice || s.kind === 'cslot') && picked) out.push(tool('clear', 'Clear', 'Take ' + name + ' out and leave the slot open'));
-    else if (s.kind === 'option' && s.pick) out.push(tool('clear', 'Reset', 'Back to the WSLSA pick for this slot'));
+    else if (s.kind === 'option' && s.pick) out.push(tool('clear', 'Reset', 'Back to the original subject for this slot'));
     else if (s.kind === 'inline' && s.chosen && s.raw.options.length > 1) out.push(tool('clear', 'Clear', 'Clear your choice for this slot'));
     if (!pt) out.push(moveSelect(s));
     if (!pt) out.push(typeSelect(s, ctx));
@@ -2714,7 +2714,7 @@
     if (ctx.custom && !ctx.edit && !ctx.slots.length && !years.length) html += '<div class="plan-empty"><b>Your plan has no slots yet.</b> Add a year, or use Edit setup to fill it to the credit points your degree needs.</div>';
     if (edit) {
       html += '<div class="grid-actions"><button type="button" class="tbtn tbtn-outline" data-action="cyear">+ Add a year</button>' +
-        '<span class="small muted">' + (ctx.custom ? ctx.placedCP + ' of ' + ctx.plan.cp + ' CP placed · slots total ' + ctx.totalCP + ' CP · open slots count towards the session load until you remove them' : 'Move, change, add or remove any subject: this pathway then keeps your edited copy here, and Reset to default sequence in Plan tools puts the WSLSA order back.') + '</span></div>';
+        '<span class="small muted">' + (ctx.custom ? ctx.placedCP + ' of ' + ctx.plan.cp + ' CP placed · slots total ' + ctx.totalCP + ' CP · open slots count towards the session load until you remove them' : 'Move, change, add or remove any subject: this pathway then keeps your edited copy here, and Reset to default sequence in Plan tools puts the original order back.') + '</span></div>';
     }
     $('#grid').innerHTML = html;
   }
@@ -2733,7 +2733,7 @@
   function preSequences(ctx) { const d = ctx.tdeg || (ctx.custom ? null : ctx.deg); return d ? PRE_FOR[d.code] || [] : []; }
   function renderPreTab(ctx) {
     const list = preSequences(ctx);
-    if (!list.length) return '<p class="muted" style="margin:0;max-width:72ch">The University\'s pre-2027 recommended sequence is not available for this plan. It is shown for the degrees in the WSLSA guides that the 2025 Handbook also lists.</p>';
+    if (!list.length) return '<p class="muted" style="margin:0;max-width:72ch">The University\'s pre-2027 recommended sequence is not available for this plan. It is shown for the degrees here that the 2025 Handbook also lists.</p>';
     const at = Math.min(ui.preSeq || 0, list.length - 1);
     const seq = list[at];
     const mine = {};
@@ -2829,7 +2829,7 @@
     if (own && ui.tab === 'structure') {
       html += customStructure(ctx);
     } else if (own && ui.tab === 'admission' && !ctx.tdeg) {
-      html += '<p class="muted" style="margin:0;max-width:72ch">Admission, LPAB accreditation and exit awards belong to a specific degree, so a plan built from scratch has none to show. Use <button type="button" class="linkish" data-action="custom-setup">Edit setup</button> to start from one of the 2027 WSLSA pathways, or check your degree in the <a href="' + esc(HANDBOOK_HOME) + '" target="_blank" rel="noopener">WSU Student Handbook →</a></p>';
+      html += '<p class="muted" style="margin:0;max-width:72ch">Admission, LPAB accreditation and exit awards belong to a specific degree, so a plan built from scratch has none to show. Use <button type="button" class="linkish" data-action="custom-setup">Edit setup</button> to start from one of the 2027 pathways, or check your degree in the <a href="' + esc(HANDBOOK_HOME) + '" target="_blank" rel="noopener">WSU Student Handbook →</a></p>';
     } else if (ui.tab === 'pre2027') {
       html += renderPreTab(ctx);
     } else if (ui.tab === 'structure') {
@@ -2846,8 +2846,8 @@
         courseFacts(ctx) + '</div>' +
         '<div><h3 class="panel-h">How the pathway is built</h3><p class="small muted" style="margin-top:0">' + esc(d.sheetIntro) + '</p>' +
         '<h3 class="panel-h" style="margin-top:18px">Advisor notes for ' + d.code + '</h3>' +
-        (d.advisorNotes.length ? '<ul class="src-list">' + d.advisorNotes.map(function (n) { return '<li>' + esc(n.text) + '</li>'; }).join('') + '</ul>' : '<p class="muted small">The workbook lists no advisor notes for this degree.</p>') +
-        '<p class="small muted" style="margin-top:14px">Source: ' + esc(META.sourceWorkbook) + ' (' + c.pathwayRows.toLocaleString('en-AU') + ' pathway slots, ' + c.catalogueRows.toLocaleString('en-AU') + ' catalogue rows across ' + c.degrees + ' degrees)' + (EXTRA.length ? ', plus ' + EXTRA.length.toLocaleString('en-AU') + ' more subjects from the WSU subject list for any-subject electives' : '') + '. Subjects with sessions TBC in this degree: ' + esc(d.tbcSubjects.join(', ')) + '.</p></div></div>';
+        (d.advisorNotes.length ? '<ul class="src-list">' + d.advisorNotes.map(function (n) { return '<li>' + esc(n.text) + '</li>'; }).join('') + '</ul>' : '<p class="muted small">There are no advisor notes for this degree.</p>') +
+        '<p class="small muted" style="margin-top:14px">Source: Western Sydney University Student Handbook 2027 (' + c.pathwayRows.toLocaleString('en-AU') + ' pathway slots, ' + c.catalogueRows.toLocaleString('en-AU') + ' catalogue rows across ' + c.degrees + ' degrees)' + (EXTRA.length ? ', plus ' + EXTRA.length.toLocaleString('en-AU') + ' more subjects from the WSU subject list for any-subject electives' : '') + '. Subjects with sessions TBC in this degree: ' + esc(d.tbcSubjects.join(', ')) + '.</p></div></div>';
     } else if (ui.tab === 'admission') {
       html += (own ? '<p class="small muted" style="margin:0 0 16px">From the ' + esc(tplLabel(ctx.plan.tpl)) + ' template. Changing subjects in a custom plan does not change these degree rules.</p>' : '') +
         '<div class="two-col"><div><h3 class="panel-h">Admission</h3>' +
@@ -2917,10 +2917,9 @@
   }
 
   function disclaimerText() {
-    const src = META.overviewNote.match(/^Source:[^]*?Degree Guides\./);
-    return ['This is a student\'s own plan, customised by them with the WSLSA Degree Explorer, a resource created by the Western Sydney Law Students\' Association (WSLSA). The explorer and the plans made with it are not endorsed by the School of Law of Western Sydney University, and are not official University sequences. The pathway a plan starts from places each subject in a session it is offered in, after its prerequisites, and is there to be changed.', src ? src[0] : '',
+    return ['This is a student\'s own plan, customised by them with the WSLSA Degree Explorer, a resource created by the Western Sydney Law Students\' Association (WSLSA). The explorer and the plans made with it are not endorsed by the School of Law of Western Sydney University, and are not official University sequences. The pathway a plan starts from places each subject in a session it is offered in, after its prerequisites, and is there to be changed. Source: Western Sydney University Student Handbook 2027.',
       'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck, lodge a WesternNow ticket with the School of Law (select Student, log in with your usual WSU login and fill out the form with your enquiry in detail) or contact your Academic Program Advisor.',
-      'If you started your degree before 2027, plan your 2027 subjects with the 2026 Handbook, which reflects the curriculum for your course.'].filter(Boolean).join(' ');
+      'If you started your degree before 2027, plan your 2027 subjects with the 2026 Handbook, which reflects the curriculum for your course.'].join(' ');
   }
   function disclaimerHTML() { return esc(disclaimerText()).replace('WesternNow', westernNow()); }
   // ======================================================================== Law support box
@@ -2967,7 +2966,7 @@
       '<p class="enq-to">You customise your own plan here with a resource created by WSLSA, and it is not endorsed by the School of Law of Western Sydney University. If you get stuck, lodge a ' + westernNow() + ' ticket with the School of Law or contact your Academic Program Advisor.</p>' +
       '<div class="enq-actions"><a class="tbtn tbtn-primary" id="enq-ticket" href="' + esc(WESTERN_NOW) + '" target="_blank" rel="noopener">Open a WesternNow ticket →</a>' +
       '<button type="button" class="tbtn tbtn-outline" data-action="enq-copy" title="Your question, your degree and a link to your plan, to paste into the form">Copy my details</button>' +
-      '<button type="button" class="tbtn tbtn-outline" data-action="print" title="Save your guide as a PDF, to keep or to add to your enquiry">Save plan as PDF</button></div></div>';
+      '<button type="button" class="tbtn tbtn-outline" data-action="print" title="Save your plan as a PDF, to keep or to add to your enquiry">Save plan as PDF</button></div></div>';
   }
   function syncEnquiry(ctx) {
     const law = lawCP(ctx);
@@ -3237,7 +3236,7 @@
     }).catch(fail);
   }
   const CREST = '<span class="crest-img pd-crest" role="img" aria-label="WSLSA crest"></span>';
-  const FOOT_LINE = '© 2026 Western Sydney Law Students\' Association Inc. <i>·</i> Building EK, Parramatta South Campus <i>·</i> By students, for students';
+  const FOOT_LINE = '© 2027 Western Sydney Law Students\' Association Inc. <i>·</i> Building EK, Parramatta South Campus <i>·</i> By students, for students';
 
   function renderFoot(ctx) {
     $('#site-foot').innerHTML = '<span class="foot-watermark crest-rev" aria-hidden="true"></span><div class="foot-inner">' +
@@ -3259,9 +3258,9 @@
       suggestItem(ctx) + pinItems() + item('transfer-open', 'Simulate a degree transfer', 'See how your completed subjects would count in another degree') +
       (ctx.custom && (ctx.plan.skip || []).length ? item('guide-restore', 'Restore dismissed suggestions', 'Bring back the ' + plural(ctx.plan.skip.length, 'suggestion') + ' you dismissed from the Suggested Remaining Guide') : '') +
       ((ctx.custom ? ctx.tdeg : true) ? item('handbook-compare', 'Compare Handbooks', 'See what you would still need under the pre-2027 and the 2027 Handbook, side by side') : '') +
-      '<span class="pop-sep"></span>' + (canResetSequence(ctx) ? item('reset-sequence', 'Reset to default sequence', 'Put back the WSLSA order and subjects, keeping your ticks') : '') + (isCustom()
+      '<span class="pop-sep"></span>' + (canResetSequence(ctx) ? item('reset-sequence', 'Reset to default sequence', 'Put back the original order and subjects, keeping your ticks') : '') + (isCustom()
         ? item('custom-setup', 'Custom plan setup', 'Change the degree name, credit points or starting template') +
-          item('custom-exit', 'Back to the WSLSA pathways', 'Your custom plan is kept; switch back any time from the Degree menu')
+          item('custom-exit', 'Back to the 2027 pathways', 'Your custom plan is kept; switch back any time from the Degree menu')
         : item('custom-from-current', 'Customise this pathway', 'Copy this pathway into your own editable plan') +
           (state.custom ? item('custom-open', 'Open my custom plan', 'Switch to your saved custom plan') : item('custom-open', 'Build my own', 'Set the credit points and build a degree from scratch'))) +
       '<span class="pop-sep"></span>' + item('reset', 'Reset plan', isCustom() ? 'Clear your custom plan and rebuild it' : 'Clear choices, changes and progress for this pathway') + '</div></div>';
@@ -3563,7 +3562,7 @@
 
   // ======================================================================== prerequisite chain
   // Only what has a source is shown as a rule: the 2027 Handbook entries in data/prerequisites.json and the
-  // workbook's advisor notes. Its general sequences are labelled Usually first and Usually after instead.
+  // data's advisor notes. Its general sequences are labelled Usually first and Usually after instead.
   const REQUIRES = {};
   const REQUIRED_BY = {};
   const REQ_GROUPS = {};
@@ -3588,7 +3587,7 @@
       const k = n.subject + '<' + n.prereq;
       if (!n.subject || !n.prereq || NOTED[k]) return;
       NOTED[k] = 1;
-      addRequirement(n.subject, [n.prereq], 'WSLSA advisor note');
+      addRequirement(n.subject, [n.prereq], 'Advisor note');
     });
   });
   // the general order takes a pre-2027 subject in place of the 2027 subject that replaced it
@@ -4388,7 +4387,7 @@
   // ======================================================================== re-pace
   // Lays out what is left of a degree again at a chosen load, in the student's own copy of the plan.
   // Completed subjects stay in the sessions they were taken in. Everything else goes into the earliest
-  // session that has room, that the subject runs in according to the 2027 guides, and that comes after its
+  // session that has room, that the subject runs in according to the 2027 data, and that comes after its
   // known prerequisites. The data lists few prerequisites and a WSLSA pathway carries the rest in its order,
   // so a subject can only move ahead of the subjects before it by one session.
   const PACE_NAME = { 20: 'Part-Time', 30: '3-Unit Load', 40: 'Full-Time' };
@@ -4414,8 +4413,8 @@
     const first = ctx.slots.reduce(function (m, s) { return Math.min(m, at[s.id]); }, Infinity);
     return first < Infinity && PLAN_SESSIONS[first % 3] === 'Spring' ? 'Spring' : 'Autumn';
   }
-  // The session types a subject can go in: those the guides publish. A subject with nothing published
-  // stays in the type it was planned for, and one the guides do not list could go in either; both are flagged.
+  // The session types a subject can go in: those the data gives. A subject with nothing published
+  // stays in the type it was planned for, and one the data does not list could go in either; both are flagged.
   function sessionsOf(deg, code, planned) {
     const e = deg.byCode[code] || GLOBAL_BY_CODE[code];
     if (!e) return { list: SESSIONS, unsure: true };
@@ -4573,7 +4572,7 @@
   }
   // Tries to clear the last session, twice at most: first into room already free, then LLB Alternates and
   // electives into a Summer session, then by moving one of those from an earlier session into Summer to make
-  // room, then one extra subject in an Autumn or Spring it runs in. The guides have no Summer data, so a
+  // room, then one extra subject in an Autumn or Spring it runs in. The data has no Summer data, so a
   // subject moved there is flagged, and an extra subject at full-time is an overload.
   function fastTrack(deg, todo, loads, placedAt, inPlan, o, floor) {
     const moves = [];
@@ -4755,7 +4754,7 @@
         ? '<p class="rp-summary">Your plan is already laid out at ' + PACE_NAME[o.load] + '.</p>'
         : '<p class="rp-summary">Whole plan at ' + PACE_NAME[o.load] + ' (' + o.load + ' CP/session) → Finishes ' + esc(f ? sessionLabel(f.year, f.session) : '') + '</p>' +
           (end && f ? '<p class="rp-change">From ' + esc(sessionLabel(end.year, end.session)) + ' to ' + esc(sessionLabel(f.year, f.session)) + ' · ' + sessionsApart(planStart() * 2 + studyNo(orderIdx(f.year, f.session)) - wasNo) + '</p>' : '') +
-          '<p class="pick-hint">An indicative view of the WSLSA pathway, so your plan itself does not change.</p>';
+          '<p class="pick-hint">An indicative view of the pathway, so your plan itself does not change.</p>';
       return;
     }
     const res = layoutPace(ctx, o);
@@ -4778,7 +4777,7 @@
         if (free.length) uses.push(plural(free.length, 'subject') + ' brought forward');
         if (extras.length) uses.push(plural(extras.length, 'session') + ' at ' + (o.load + 10) + ' CP');
         parts.push('<p class="rp-fast-result"><b>Fast-Track finishes ' + plural(res.fast.gain, 'session') + ' earlier,</b> with ' + uses.join(', ') + '.' +
-          (summers.length ? ' The guides have no Summer data, so check in the Handbook that each subject runs in Summer.' : '') +
+          (summers.length ? ' There is no Summer data here, so check in the Handbook that each subject runs in Summer.' : '') +
           (extras.length && o.load === 40 ? ' An overload needs approval from the university.' : '') + '</p>');
       } else {
         parts.push('<p class="pick-hint">Fast-Track found no earlier finish with these settings.</p>');
@@ -5671,7 +5670,7 @@
       '<div class="modal-tools">' + tools + toolsNote(areas, KEY_HINT) + '</div>' +
       '<div class="modal-body"><div id="pick-results"></div>' + custom + '</div>' +
       '<div class="modal-foot"><span class="small muted">Subjects already in your plan are disabled. TBC = 2027 session not yet published.</span><div style="display:flex;gap:8px">' +
-      (s.pick ? '<button type="button" class="btn" data-action="pick-clear">' + (s.kind === 'option' ? 'Reset to WSLSA pick' : 'Clear choice') + '</button>' : '') +
+      (s.pick ? '<button type="button" class="btn" data-action="pick-clear">' + (s.kind === 'option' ? 'Reset to the original' : 'Clear choice') + '</button>' : '') +
       '<button type="button" class="btn btn-ghost" data-action="modal-close">Cancel</button></div></div></div></div>');
     lockScroll();
     renderPickerResults();
@@ -5828,7 +5827,7 @@
     const p = ui.picker;
     const summer = s.session === 'Summer';
     let tools = '<div class="tool-row"><input class="input" id="pick-q" type="search" placeholder="Search any WSU subject by code or title, e.g. LAWS1001 or contract" value="' + esc(p.q) + '" style="flex:1;min-width:200px" aria-label="Search subjects"></div><div class="tool-row">';
-    // the guides have no Summer sessions or campuses, so those filters would have nothing to filter
+    // the data has no Summer sessions or campuses, so those filters would have nothing to filter
     if (state.campus && !summer) tools += '<button type="button" class="chip" data-action="pick-campus" aria-pressed="' + p.campusOnly + '">' + esc(META.campuses[state.campus]) + ' or online only</button>';
     ['Level 1', 'Level 2', 'Level 3', 'Level 4'].forEach(function (l) { tools += '<button type="button" class="chip" data-action="pick-level" data-level="' + l + '" aria-pressed="' + (p.level === l) + '">' + l + '</button>'; });
     tools += '<button type="button" class="chip" data-action="pick-ug" aria-pressed="' + p.ugOnly + '" title="Hide level 0 and level 5 to 9 subjects">Undergraduate levels 1–4</button>';
@@ -5863,7 +5862,7 @@
       '<div class="field"><label for="cu-code">Code</label><input class="input" id="cu-code" placeholder="e.g. HUMN 1052" maxlength="12" value="' + esc(s.custom ? s.code : '') + '"></div>' +
       '<div class="field"><label for="cu-title">Title</label><input class="input" id="cu-title" placeholder="Subject title" maxlength="120" value="' + esc(s.custom ? s.title : '') + '"></div>' +
       '<div class="field"><label for="cu-cp">Credit</label><div class="select-wrap"><select id="cu-cp">' + [0, 10, 20, 30, 40].map(function (c) { return '<option value="' + c + '"' + (c === typedCP ? ' selected' : '') + '>' + c + ' CP</option>'; }).join('') + '</select></div></div>' +
-      '<button type="submit" class="btn btn-primary">Use subject</button></form><p class="small muted" style="margin:4px 8px 0">A code from the 2027 guides or the WSU subject list fills in its real title and credit points.</p></div>';
+      '<button type="submit" class="btn btn-primary">Use subject</button></form><p class="small muted" style="margin:4px 8px 0">A code from the 2027 Handbook or the WSU subject list fills in its real title and credit points.</p></div>';
     showModal('<div class="modal-backdrop" data-action="backdrop"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-h">' +
       '<div class="modal-head"><div><h2 id="picker-h">' + (s.pending ? 'Choose a subject' : 'Change or move this subject') + '</h2><p>' + where(s) + ' · ' + s.cp + ' CP · ' + esc(ctx.deg.title) + (s.replaced ? ' · template subject: ' + esc(s.replaced.code + ' ' + s.replaced.title) : '') + '</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
       '<div class="modal-tools">' + tools + toolsNote(areas, KEY_HINT) + '</div>' +
@@ -5929,7 +5928,7 @@
     const notBest = function (i) { return i.e.code !== bestCode; };
     let html = '';
     if (summer) {
-      html += '<p class="pick-hint summer-hint">The 2027 guides list Autumn and Spring sessions only. Before you plan on a Summer subject, check in the Handbook that it runs in Summer and where.</p>';
+      html += '<p class="pick-hint summer-hint">Only Autumn and Spring sessions are listed here. Before you plan on a Summer subject, check in the Handbook that it runs in Summer and where.</p>';
       // taking a later subject over Summer: moving it here keeps the plan's credit points the same
       if (s.pending) {
         const later = ctx.slots.filter(function (x) { return !x.pending && orderIdx(x.year, x.session) > orderIdx(s.year, s.session); });
@@ -5955,11 +5954,11 @@
       html += '<div class="pick-section"><h3><span>' + esc(suggestionsHead(s)) + '</span><span>' + list.length + '</span></h3><div class="pick-list">' +
         (list.length ? list.map(function (i) { return crow(i); }).join('') : '<div class="pick-empty">No ' + (best ? 'other ' : '') + 'template options match.' + CLEAR_PICK + '</div>') + '</div></div>';
     }
-    const head = '<div class="pick-section"><h3><span>Any WSU subject · 2027 guides and subject list</span><span>';
+    const head = '<div class="pick-section"><h3><span>Any WSU subject · 2027 Handbook and subject list</span><span>';
     if (q.length >= 2 && best && !anyItems.filter(notBest).length) {
       html += '<p class="pick-hint">No other subjects match “' + esc(p.q.trim()) + '”.</p>';
     } else if (q.length < 2) {
-      html += head + pool.length.toLocaleString('en-AU') + ' subjects</span></h3><p class="pick-hint">Type a subject code (for example LAWS1001) or words from its name to search ' + pool.length.toLocaleString('en-AU') + ' WSU subjects' + (p.ugOnly ? ' at undergraduate levels 1–4' : '') + '. Subjects in the 2027 guides show their sessions and campuses; the subject list gives codes and titles only.</p></div>';
+      html += head + pool.length.toLocaleString('en-AU') + ' subjects</span></h3><p class="pick-hint">Type a subject code (for example LAWS1001) or words from its name to search ' + pool.length.toLocaleString('en-AU') + ' WSU subjects' + (p.ugOnly ? ' at undergraduate levels 1–4' : '') + '. Subjects from the 2027 Handbook degrees show their sessions and campuses; the subject list gives codes and titles only.</p></div>';
     } else {
       const list = anyItems.filter(notBest);
       html += head + list.length.toLocaleString('en-AU') + (list.length === 1 ? ' match' : ' matches') + '</span></h3><div class="pick-list">' +
@@ -6186,9 +6185,9 @@
     ui.modal = 'setup';
     ui.setupSummer = opts.summerYear || 0;
     showModal('<div class="modal-backdrop" data-action="backdrop"><div class="modal modal-setup" role="dialog" aria-modal="true" aria-labelledby="setup-h">' +
-      '<div class="modal-head"><div><h2 id="setup-h">' + (ui.setupSummer ? 'Add a Summer session' : plan ? 'Edit your custom degree' : 'Build your own degree') + '</h2><p>Set the credit points your degree requires, name it, then start from empty slots or from a 2027 WSLSA pathway you can edit subject by subject.</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
+      '<div class="modal-head"><div><h2 id="setup-h">' + (ui.setupSummer ? 'Add a Summer session' : plan ? 'Edit your custom degree' : 'Build your own degree') + '</h2><p>Set the credit points your degree requires, name it, then start from empty slots or from a 2027 pathway you can edit subject by subject.</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
       '<form class="setup-body" id="setup-form" novalidate>' +
-      (ui.setupSummer ? '<p class="cs-summer"><b>Summer is planned in your own copy of a pathway.</b> Create it below and Year ' + ui.setupSummer + ' Summer is added after Spring, ready for you to choose a subject or bring one forward from later in your plan. The WSLSA pathway itself stays as it is.</p>' : '') +
+      (ui.setupSummer ? '<p class="cs-summer"><b>Summer is planned in your own copy of a pathway.</b> Create it below and Year ' + ui.setupSummer + ' Summer is added after Spring, ready for you to choose a subject or bring one forward from later in your plan. The pathway itself stays as it is.</p>' : '') +
       '<fieldset><legend><span class="idx">01→</span>Your degree</legend><div class="setup-row">' +
       '<div class="field"><label for="cs-name">Degree name</label><input class="input" id="cs-name" maxlength="120" autocomplete="off" placeholder="e.g. Bachelor of Laws (Graduate Entry)" value="' + esc(name) + '"' + (auto ? ' data-auto="1"' : '') + '></div>' +
       '<div class="field"><label for="cs-code">Course code (optional)</label><input class="input" id="cs-code" maxlength="16" autocomplete="off" placeholder="e.g. 2753" value="' + esc(code) + '"' + (auto ? ' data-auto="1"' : '') + '></div></div>' +
@@ -6205,7 +6204,7 @@
       '<fieldset><legend><span class="idx">03→</span>Starting point</legend><div class="start-opts">' +
       (plan ? radio('keep', 'Keep my current subjects', 'Rename it or change the credit points. Open slots are added or removed to match; chosen subjects are never removed.') : '') +
       radio('blank', 'Empty slots', 'Four 10 CP slots per session, Autumn and Spring, until the credit points are reached.') +
-      radio('template', 'Start from a 2027 WSLSA pathway', 'Copy a degree and major, then change, move or remove any subject.') + '</div>' +
+      radio('template', 'Start from a 2027 pathway', 'Copy a degree and major, then change, move or remove any subject.') + '</div>' +
       '<div class="tpl-fields" id="cs-tpl"' + (start === 'template' ? '' : ' hidden') + '>' +
       '<div class="field"><label for="cs-tpl-deg">Template degree</label><div class="select-wrap"><select id="cs-tpl-deg">' + DEGREES.map(function (d) { return '<option value="' + d.code + '"' + (d.code === tdeg.code ? ' selected' : '') + '>' + esc(d.label) + '</option>'; }).join('') + '</select></div></div>' +
       '<div class="field"><label for="cs-tpl-major">Major / minor</label><div class="select-wrap"><select id="cs-tpl-major">' + tplMajorOptions(tdeg.code, key) + '</select></div></div>' +
@@ -6474,7 +6473,7 @@
     let m = /Program\s+(.+?)\s*\((\d{4})\)/.exec(text);
     if (m) { name = m[1]; code = m[2]; }
     else {
-      // "2785 - Bachelor of ...", or without the dash for a course that is one of the guides (a year can come first too)
+      // "2785 - Bachelor of ...", or without the dash for a course that is one of the degrees here (a year can come first too)
       const re = /\b(\d{4})(\s*[-–]\s*|\s+)((?:Bachelor|Master|Graduate|Diploma|Associate)[^\n]*)/g;
       while ((m = re.exec(text))) {
         if (/[-–]/.test(m[2]) || DEG[m[1]]) { code = m[1]; name = m[3]; break; }
@@ -6678,7 +6677,7 @@
     while (k < MAX_YEARS * 3 && new Date(start + Math.floor(k / 3), SESSION_BEGINS[PLAN_SESSIONS[k % 3]][0], SESSION_BEGINS[PLAN_SESSIONS[k % 3]][1]) <= now) k++;
     return k;
   }
-  // the session type a subject runs in, when the 2027 guides offer it in only one
+  // the session type a subject runs in, when the 2027 data offers it in only one
   function offeredIn(code) { return runsIn([code]); }
   // the session type a set of subjects runs in, when every one of them runs only in that one
   function runsIn(codes) {
@@ -6692,7 +6691,7 @@
     });
     return runs.Autumn && !runs.Spring ? 'Autumn' : runs.Spring && !runs.Autumn ? 'Spring' : '';
   }
-  // Builds a custom plan from a student's PDFs, based on their WSLSA pathway when the course is one of the guides.
+  // Builds a custom plan from a student's PDFs, based on their WSLSA pathway when the course is one of the degrees here.
   // History keeps its real sessions, with Year 1 the year the student started. Each subject is tied to the pathway
   // slot it fills: the same code, its pre-2027 or 2027 equivalent (LAWS 1009 fills Legal Methods), the pathway
   // subject a Degree Works requirement names, or a choice whose list includes it, where a choice that stands for a
@@ -6928,7 +6927,7 @@
     const deg = p.tdeg ? p.tdeg.code + ' ' + p.tdeg.title + (OPT[p.tpl].majorCode !== 'BASE' ? ' · ' + OPT[p.tpl].majorLabel : '') : (p.info.code ? p.info.code + ' ' : '') + (p.info.name || 'Your degree');
     const notes = [];
     if (p.onScreen) notes.push('Your record does not name its degree, so your plan follows ' + esc(p.tdeg.code + ' ' + p.tdeg.title) + ', the degree on screen. Choose your degree first if that is not right.');
-    if (!p.tdeg) notes.push((p.info.code ? 'Course ' + esc(p.info.code) + ' is' : 'This degree is') + ' not one of the 2027 WSLSA guides, so your plan has no WSLSA pathway behind it.');
+    if (!p.tdeg) notes.push((p.info.code ? 'Course ' + esc(p.info.code) + ' is' : 'This degree is') + ' not one of the degrees here, so your plan has no 2027 pathway behind it.');
     else if (isCustom() ? state.custom.tpl.split('|')[0] !== p.tdeg.code : state.degree !== p.tdeg.code) notes.push('Your PDF is for ' + esc(p.tdeg.code + ' ' + p.tdeg.title) + ', so your plan follows that degree.');
     const guessed = p.history.filter(function (f) { return f.guessed; });
     if (guessed.length) notes.push('No session was found for ' + esc(guessed.map(function (f) { return f.code; }).join(', ')) + ', so ' + (guessed.length === 1 ? 'it goes' : 'they go') + ' in ' + esc(termName(guessed[0].term.year, 'Autumn')) + '. Move ' + (guessed.length === 1 ? 'it' : 'them') + ' to the right session once your plan is built.');
@@ -6938,7 +6937,7 @@
     const olds = p.rest.filter(function (r) { return r.code && LEGACY[r.code]; });
     if (olds.length) notes.push('Still needed from before 2027, and suggested while each is still offered: ' + olds.map(function (r) { return esc(r.code) + (PHASE_YEAR[r.code] ? ' (last offered ' + PHASE_YEAR[r.code] + ')' : ''); }).join(', ') + '. After its final offering, the 2027 subject that replaces it is suggested. Check with the School of Law which one to enrol in.');
     if (p.swapped.length) notes.push('Still needed and shown as the 2027 subject that replaces it: ' + p.swapped.map(function (r) { return esc(r.code) + ' for ' + esc(r.was) + (PHASE_YEAR[r.was] ? ' (last offered ' + PHASE_YEAR[r.was] + ')' : ''); }).join(', ') + '. Check with the School of Law which one to enrol in.');
-    if (p.auditSetAside) notes.push('Your audit lists what you still need under the ' + (p.cohort === 'pre2027' ? '2027' : 'pre-2027') + ' structure, so with the structure chosen here the rest follows the WSLSA 2027 pathway instead.');
+    if (p.auditSetAside) notes.push('Your audit lists what you still need under the ' + (p.cohort === 'pre2027' ? '2027' : 'pre-2027') + ' structure, so with the structure chosen here the rest follows the 2027 pathway instead.');
     const filled = state.custom ? state.custom.slots.filter(function (x) { return x.code; }).length : 0;
     const first = Object.keys(groups).map(Number).sort(function (a, b) { return a - b; })[0];
     const a = document.activeElement && document.activeElement.id;
@@ -6949,8 +6948,8 @@
       (now.length ? '<label class="check-row pp-inprogress"><input type="checkbox" id="pp-inprogress"' + ((ui.progressOpts || {}).inProgressDone !== false ? ' checked' : '') + '><span>Mark In-Progress subjects as completed/enrolled in their session</span></label>' : '') +
       '<div class="progress-facts">' + fact(done.length, 'Completed', done) + fact(now.length, 'In progress', now) + fact(p.rest.length, 'Still to plan', p.rest) + '</div>' +
       '<p class="pick-hint">' + (p.fromAudit ? 'What you still need comes from the Still needed lists in your audit'
-        : p.auditSetAside ? 'The rest follows the WSLSA 2027 pathway' + (p.cohort === 'pre2027' ? ' under the pre-2027 structure' : '')
-          : 'Your ' + esc(p.info.kind) + ' does not list what you still need, so the rest follows the WSLSA 2027 pathway' + (p.cohort === 'pre2027' ? ' under the pre-2027 structure' : '') + '. Your Degree Works audit lists it, so add that too for a plan that matches your own requirements') +
+        : p.auditSetAside ? 'The rest follows the 2027 pathway' + (p.cohort === 'pre2027' ? ' under the pre-2027 structure' : '')
+          : 'Your ' + esc(p.info.kind) + ' does not list what you still need, so the rest follows the 2027 pathway' + (p.cohort === 'pre2027' ? ' under the pre-2027 structure' : '') + '. Your Degree Works audit lists it, so add that too for a plan that matches your own requirements') +
       (p.next ? '. It goes in a Suggested Remaining Guide with a suggested session for each, from ' + esc(p.next) + ', and your sessions ahead stay empty for you to fill.' : '.') + '</p>' +
       notes.map(function (n) { return '<p class="pick-hint">' + n + '</p>'; }).join('') +
       '<div class="pick-section"><h3><span>Your subjects so far</span><span>' + p.history.length + '</span></h3><div class="progress-sessions">' +
@@ -7198,7 +7197,7 @@
       ['CRICOS', d.cricos ? esc(d.cricos) : 'Not listed'],
     ];
     return '<header class="pd-head"><div class="pd-head-grid"><div class="pd-head-main">' +
-      '<div class="pd-mast">' + CREST + '<div><div class="pd-eyebrow">Western Sydney Law Students\' Association · 2027 Degree Guide</div><div class="pd-est">Est. 1996 · By students, for students</div></div></div>' +
+      '<div class="pd-mast">' + CREST + '<div><div class="pd-eyebrow">Western Sydney Law Students\' Association · 2027 Degree Plan</div><div class="pd-est">Est. 1996 · By students, for students</div></div></div>' +
       '<h1>' + titleHTML(d.title) + '</h1>' +
       '<div class="pd-sub"><b>Course ' + d.code + '</b> · ' + (o.majorCode === 'BASE' ? '' : (o.majorKind === 'Minor' ? 'Minor: ' : 'Major: ')) + '<b>' + esc(selectionLabel(ctx)) + '</b> · <span class="pd-badge">' + esc(badge) + '</span>' +
       (ctx.edit ? ' · <span class="pd-badge">Edited by the student</span>' : '') + (ctxCohort(ctx) === 'pre2027' ? ' · <span class="pd-badge">Pre-2027 structure</span>' : '') + (state.campus ? ' · Campus highlight: <b>' + esc(META.campuses[state.campus]) + '</b>' : '') + '</div>' +
@@ -7264,9 +7263,9 @@
     let html = '';
     html += '<div class="pd-box pd-warn"><h3>Advisor prerequisite warnings</h3>' + (r.advisor.length ? '<ul>' + r.advisor.map(function (a) {
       const kind = (a.note.majorKind || '').replace('Testamur ', '').toLowerCase();
-      const scope = a.applies ? '' : a.note.deg ? '<i>From the ' + esc(a.note.deg) + ' guide' + (a.note.major ? ' (' + esc(a.note.major) + ' ' + esc(kind) + ')' : '') + '.</i> ' : '<i>Flagged for the ' + esc(a.note.major) + ' ' + esc(kind) + '; ' + esc(a.note.subject) + ' is also in this pathway.</i> ';
+      const scope = a.applies ? '' : a.note.deg ? '<i>From the notes for ' + esc(a.note.deg) + (a.note.major ? ' (' + esc(a.note.major) + ' ' + esc(kind) + ')' : '') + '.</i> ' : '<i>Flagged for the ' + esc(a.note.major) + ' ' + esc(kind) + '; ' + esc(a.note.subject) + ' is also in this pathway.</i> ';
       return '<li>' + (a.flagSlot ? '<span class="pd-where">' + where(a.flagSlot) + ':</span> ' : '') + scope + esc(a.note.text) + (a.hint ? ' <i>' + esc(a.hint) + '</i>' : '') + '</li>';
-    }).join('') + '</ul>' : '<p>No advisor prerequisite gaps are flagged in the workbook for this selection.</p>') + '</div>';
+    }).join('') + '</ul>' : '<p>No advisor prerequisite gaps are flagged for this selection.</p>') + '</div>';
     if (ctx.custom) {
       const cl = ['<li><b>Credit points:</b> ' + ctx.placedCP + ' of ' + ctx.plan.cp + ' CP placed' + (r.pending.length ? ', ' + plural(r.pending.length, 'open slot') + ' (' + r.pending.map(where).join(', ') + ')' : '') + '.' + (r.cpShort ? ' Slots total ' + ctx.totalCP + ' CP, ' + r.cpShort + ' CP short of the requirement.' : '') + (r.cpOver ? ' ' + r.cpOver + ' CP more than required.' : '') + '</li>'];
       if (r.overload.length) cl.push('<li><b>Over the load set for the session:</b> ' + r.overload.map(function (l) { return 'Year ' + l.year + ' ' + l.session + ' (' + l.cp + ' of ' + l.cap + ' CP)'; }).join('; ') + '.</li>');
@@ -7291,7 +7290,7 @@
     const tbcText = r.tbc.length ? r.tbc.map(function (s) { return '<b>' + esc(s.code) + '</b> ' + esc(s.title) + ' (' + where(s) + ')'; }).join('; ') : '';
     const lines = [];
     if (tbcText) lines.push('<li><b>Session TBC:</b> ' + tbcText + '. WSU has not yet published the 2027 session; verify closer to enrolment.</li>');
-    if (r.summer.length) lines.push('<li><b>Summer:</b> ' + r.summer.map(function (s) { return esc(s.code) + ' (' + where(s) + ')'; }).join('; ') + '. The 2027 guides list Autumn and Spring sessions only; confirm in the Handbook that these run in Summer.</li>');
+    if (r.summer.length) lines.push('<li><b>Summer:</b> ' + r.summer.map(function (s) { return esc(s.code) + ' (' + where(s) + ')'; }).join('; ') + '. Only Autumn and Spring sessions are listed here; confirm in the Handbook that these run in Summer.</li>');
     if (r.y2026.length) lines.push('<li><b>2026 session shown:</b> ' + r.y2026.map(function (s) { return esc(s.code) + ' (' + where(s) + ')'; }).join('; ') + '.</li>');
     if (state.campus && r.campus.length) lines.push('<li><b>Not at ' + esc(META.campuses[state.campus]) + ' or online:</b> ' + r.campus.map(function (s) { return esc(s.code) + ' (' + s.offer.codes.join(' ') + ')'; }).join('; ') + '.</li>');
     if (r.unlisted.length) lines.push('<li><b>Check in the Handbook:</b> ' + r.unlisted.map(function (s) { return esc(s.code) + ' (' + where(s) + ')'; }).join('; ') + '. Chosen from the WSU subject list or entered by hand, so no session data is shown.</li>');
@@ -7318,7 +7317,7 @@
     const subject = ctx.custom
       ? 'a custom plan' + (ctx.tdeg ? ' based on ' + esc(ctx.tdeg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) : ' built by the student') + '. Units marked ◆ are the student\'s own choices or changes.'
       : esc(ctx.deg.code) + (o.majorCode === 'BASE' ? '' : ' · ' + esc(o.majorCode)) + '. Units marked ◆ are the student\'s own selections.';
-    return '<div class="pd-disclaimer"><b>Disclaimer.</b> ' + disclaimerHTML() + ' Generated ' + esc(today()) + ' from ' + esc(META.sourceWorkbook) + ' for ' + subject + '<div class="pd-footline">' + FOOT_LINE + '</div></div>';
+    return '<div class="pd-disclaimer"><b>Disclaimer.</b> ' + disclaimerHTML() + ' Generated ' + esc(today()) + ' for ' + subject + '<div class="pd-footline">' + FOOT_LINE + '</div></div>';
   }
   function shortSource(src) {
     if (/^2027/.test(src || '')) return '2027';
@@ -7408,9 +7407,9 @@
       return '<label class="opt-card"><input type="radio" name="' + name + '" value="' + val + '"' + (e[name.replace('exp-', '')] === val ? ' checked' : '') + '><b>' + title + '</b><span>' + desc + '</span></label>';
     };
     showModal('<div class="modal-backdrop" data-action="backdrop"><div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="export-h">' +
-      '<div class="modal-head"><div><h2 id="export-h">PDF guide options</h2><p>Vector-sharp A4 output through your browser\'s print engine. Choose <b>Save as PDF</b> as the destination.</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
+      '<div class="modal-head"><div><h2 id="export-h">PDF options</h2><p>Vector-sharp A4 output through your browser\'s print engine. Choose <b>Save as PDF</b> as the destination.</p></div><button type="button" class="modal-x" data-action="modal-close" aria-label="Close">×</button></div>' +
       '<div class="export-layout"><div class="export-settings">' +
-      '<fieldset><legend>Guide type</legend>' +
+      '<fieldset><legend>PDF type</legend>' +
       radio('exp-mode', 'A', 'Mode A · Custom student pathway', '1–2 pages. Your selected units, campus codes, CP totals, warnings, accreditation and disclaimer.') +
       (lastCtx && lastCtx.custom && !lastCtx.tdeg
         ? '<label class="opt-card is-off"><input type="radio" name="exp-mode" value="B" disabled><b>Mode B · Complete handbook sheet</b><span>Needs a template degree for its LLB Alternate table. Use Edit setup to start from a 2027 pathway; until then this plan prints as Mode A.</span></label>'
@@ -7425,7 +7424,7 @@
       '<label class="check-row"><input type="checkbox" name="exp-llbTbc"' + (e.llbTbc ? ' checked' : '') + '><span>Include subjects with session TBC</span></label></fieldset>' +
       '<p class="export-help"><b>Tips.</b> Paper size A4, scale 100%, margins default. Background tints are forced on with <code>print-color-adjust</code>; if a browser still drops them, tick <b>Background graphics</b> in its print dialog.</p>' +
       '<button type="button" class="btn btn-primary" data-action="export-print" style="min-height:46px">Print / Save PDF →</button>' +
-      '</div><div class="export-preview" id="export-preview" tabindex="0" role="region" aria-label="A4 preview of your guide"><div class="preview-meta"><span id="preview-pages">Preview</span><span>A4 · 10 mm margins</span></div><div class="preview-stage" id="preview-stage" inert></div></div></div></div></div>');
+      '</div><div class="export-preview" id="export-preview" tabindex="0" role="region" aria-label="A4 preview of your plan"><div class="preview-meta"><span id="preview-pages">Preview</span><span>A4 · 10 mm margins</span></div><div class="preview-stage" id="preview-stage" inert></div></div></div></div></div>');
     lockScroll();
     renderExportPreview();
   }
@@ -8105,12 +8104,12 @@ ui.tab = ui.degreeTab = 'pre2027';
         const r = resetSequence();
         ui.folded = null;
         renderMoving();
-        toast('Back to the default WSLSA sequence' + (r && r.kept ? ', with ' + plural(r.kept, 'ticked subject') + ' kept' : '') + '.', { action: 'undo', label: 'Undo' });
+        toast('Back to the default sequence' + (r && r.kept ? ', with ' + plural(r.kept, 'ticked subject') + ' kept' : '') + '.', { action: 'undo', label: 'Undo' });
         break;
       }
       case 'custom-from-current': openSetup({ start: 'template', tpl: currentKey() }); break;
       case 'custom-open': openCustom(); break;
-      case 'custom-exit': state.mode = 'guide'; renderEntering(); toast('Back to the WSLSA pathways. Your custom plan is kept under Degree → Your own.'); break;
+      case 'custom-exit': state.mode = 'guide'; renderEntering(); toast('Back to the 2027 pathways. Your custom plan is kept under Degree → Your own.'); break;
       case 'cs-cp': $('#cs-cp').value = el.dataset.v; setupSync('cp'); break;
       case 'pick-ug': ui.picker.ugOnly = !ui.picker.ugOnly; el.setAttribute('aria-pressed', ui.picker.ugOnly); renderPickerResults(); break;
       case 'pick-clear': {

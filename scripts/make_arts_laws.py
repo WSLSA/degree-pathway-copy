@@ -97,7 +97,7 @@ def main():
                        {"code": "2827", "name": "Diploma in Laws", "exitOnly": True}],
         "tbcSubjects": social["tbcSubjects"], "cricos": "041113G", "handbook": HANDBOOK, "fixedStructure": True,
         "sheet": "2537 Arts-Laws",
-        "sheetIntro": "2027 Student Handbook data. This degree has no sheet in the WSLSA 2027 Degree Guides workbook, so its pathway is put together from the Handbook's structure for 2537 and the WSLSA Law sequence used for the other double degrees. The Handbook lists your Arts major and minor without a session for each subject, so their slots are yours to fill. It is not an official WSU sequence.",
+        "sheetIntro": "2027 Student Handbook data. This pathway is put together from the Handbook's structure for 2537 and the Law sequence used for the other double degrees. The Handbook lists your Arts major and minor without a session for each subject, so their slots are yours to fill. It is not an official WSU sequence.",
         "structure": [{"component": "Core", "cp": 230}, {"component": "Arts Major", "cp": 80}, {"component": "Arts Minor", "cp": 40},
                       {"component": "LLB Alternate Subjects", "cp": 50}],
         "structureTotal": 400, "catalogueNote": social["catalogueNote"], "advisorNotes": [], "options": [KEY], "qrSvg": qr_svg(HANDBOOK),
