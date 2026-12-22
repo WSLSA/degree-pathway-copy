@@ -20,6 +20,10 @@
   // The intake these guides are for. It is read while a saved plan loads (a plan with past years goes by the year
   // the student started), so it is declared here, before the plan is read.
   const START_YEAR = 2027;
+  // The start years offered with the Pre-2027 Handbook, and the one it opens on. A student who started in 2025 meets
+  // every pre-2027 law subject before its final offering, so that year shows the pre-2027 degree as it was.
+  const PAST_STARTS = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  const PAST_START = 2025;
   const LAW_ENQUIRY = 'lawenquiry@westernsydney.edu.au';
   // where a student reports a fault or a wrong subject: the site's issue forms on GitHub
   const REPORT_URL = 'https://github.com/WSLSA/degree-pathway-copy/issues/new/choose';
@@ -38,6 +42,14 @@
   // Law core subjects that are new in 2027. A student who started earlier follows the pre-2027 structure, with
   // 160 CP of Law core and 80 CP of LLB Alternates, so these three are LLB Alternate slots in their plan instead.
   const NEW_2027_CORES = ['LAWS 2019', 'LAWS 3099', 'LAWS 3102'];
+  // From the School of Law's announcement to current students, 26 October 2026: final offering of each subject.
+  const PHASE_OUT = [
+    [2027, [['LAWS 2004', 'Criminal Law'], ['LAWS 1009', 'Legal Analysis and Critique']]],
+    [2028, [['LAWS 2015', 'Professional Responsibility and Legal Ethics'], ['LAWS 2001', 'Alternative Dispute Resolution']]],
+    [2029, [['LAWS 4004', 'Criminal Procedure and Evidence'], ['LAWS 4013', 'Civil Procedure and Arbitration']]],
+  ];
+  const PHASE_YEAR = {};
+  PHASE_OUT.forEach(function (p) { p[1].forEach(function (x) { PHASE_YEAR[x[0]] = p[0]; }); });
   const COHORT_LABEL = {
     pre2027: 'Pre-2027 Handbook (160 CP Law Core + 80 CP LLB Alternates)',
     2027: '2027 Handbook (190 CP Law Core + 50 CP LLB Alternates)',
@@ -50,9 +62,8 @@
   };
   // The code a subject not yet completed goes by in a session of a given calendar year. A student who started before
   // 2027 (past) and follows the pre-2027 structure keeps to the pre-2027 subject for as long as it is offered, up to its
-  // final offering in PHASE_OUT, and takes the 2027 subject after that. A 2027 pathway shown in the pre-2027 structure
-  // starts in 2027, so it shows the 2027 subjects and says what each replaces. A completed subject keeps the code it was
-  // passed under, so this is never asked of one.
+  // final offering in PHASE_OUT, and takes the 2027 subject after that. A completed subject keeps the code it was passed
+  // under, so this is never asked of one.
   function codeFor(code, cohort, year, past) {
     const old = LEGACY_EQUIVALENTS[code] ? code : LEGACY_OF[code];
     if (!old) return code;
@@ -393,6 +404,8 @@
       pace: [20, 30, 40].indexOf(+c.pace) >= 0 ? +c.pace : 0,
       // the Handbook structure, 'pre2027' or '2027', kept only when it is not the one the start year gives
       cohort: c.cohort === 'pre2027' || c.cohort === '2027' ? c.cohort : '',
+      // the start year came with the Handbook choice, not from a record, so choosing the 2027 Handbook takes it back out
+      byBook: !!c.byBook && start >= 2000 && start < START_YEAR,
       // years shown after the last subject, so an imported plan has its sessions ahead ready to fill
       years: Math.min(MAX_YEARS, Math.max(0, Math.floor(+c.years) || 0)),
       // what an imported plan still needs (from the student's audit or the pathway), for its Suggested Remaining Guide
@@ -405,6 +418,8 @@
       skip: (Array.isArray(c.skip) ? c.skip : []).slice(0, MAX_SLOTS).map(function (k) { return sanitiseSkip(k, tpl); }).filter(Boolean),
       slots: (Array.isArray(c.slots) ? c.slots : []).slice(0, MAX_SLOTS).map(function (x) { return sanitiseCSlot(x, tpl); }).filter(Boolean),
     };
+    // a plan saved in the pre-2027 structure before it had a start year takes the usual one
+    if (out.cohort === 'pre2027' && !out.start) { out.start = PAST_START; out.byBook = true; out.slots = recoded(out.slots, 'pre2027', out.start); }
     if (out.cohort === startCohort(out.start)) out.cohort = '';
     return out;
   }
@@ -456,6 +471,11 @@
   function guideCohort(key) { return state.cohortFor[key] === 'pre2027' ? 'pre2027' : '2027'; }
   // the structure on screen: a plan's own, or its pathway's
   function ctxCohort(ctx) { return ctx.custom ? cohortOf(ctx.plan) : guideCohort(ctx.key); }
+  // the year a WSLSA pathway starts when it is shown in the pre-2027 structure; 0 for the 2027 intake
+  function guideStart(key) { return guideCohort(key) === 'pre2027' ? state.began : 0; }
+  // the first session on screen that has not begun: 0 for a plan that starts in 2027
+  function ctxStart(ctx) { return ctx.custom ? ctx.plan.start : guideStart(ctx.key); }
+  function ctxBegun(ctx) { const start = ctxStart(ctx); return start ? firstOpenIdx(start) : 0; }
   function sanitise(s) {
     s = s && typeof s === 'object' ? s : {};
     const custom = sanitiseCustom(s.custom);
@@ -472,6 +492,7 @@
       custom: custom,
       edits: {},
       cohortFor: {},
+      began: PAST_STARTS.indexOf(+s.began) >= 0 ? +s.began : PAST_START,
       view: s.view === 'remaining' || s.view === 'action' ? s.view : 'all',
       guidePinned: !!s.guidePinned,
     };
@@ -548,7 +569,7 @@
     const picks = state.picks[key] || {};
     const done = state.done[key] || {};
     const parts = [linkKey(key)];
-    if (guideCohort(key) === 'pre2027') parts.push('co=p');
+    if (guideCohort(key) === 'pre2027') { parts.push('co=p'); if (state.began !== PAST_START) parts.push('st=' + state.began); }
     const p = PATH[key].filter(function (r) { return picks[r.id]; }).map(function (r) {
       const k = picks[r.id];
       return r.id + ':' + linkCode(k.code) + (k.custom ? ':' + enc(k.title) : '');
@@ -569,6 +590,7 @@
     if (plan.code !== (tdeg ? tdeg.code : '')) parts.push('k=' + enc(plan.code));
     if (!tdeg || plan.cp !== tdeg.cp) parts.push('cp=' + plan.cp);
     if (plan.start) parts.push('st=' + plan.start);
+    if (plan.byBook) parts.push('sb');
     if (plan.pace) parts.push('pc=' + plan.pace);
     if (plan.cohort) parts.push('co=' + (plan.cohort === 'pre2027' ? 'p' : 'n'));
     const items = [];
@@ -745,7 +767,7 @@
     return sanitiseCustom({
       name: 'n' in f ? dec(f.n) : tdeg ? tdeg.title : '',
       code: 'k' in f ? dec(f.k) : tdeg ? tdeg.code : '',
-      cp: f.cp ? +f.cp : tdeg ? tdeg.cp : 10, tpl: tpl, start: +f.st || 0, pace: +f.pc || 0, cohort: f.co === 'p' ? 'pre2027' : f.co === 'n' ? '2027' : '',
+      cp: f.cp ? +f.cp : tdeg ? tdeg.cp : 10, tpl: tpl, start: +f.st || 0, byBook: f.sb === true, pace: +f.pc || 0, cohort: f.co === 'p' ? 'pre2027' : f.co === 'n' ? '2027' : '',
       years: +f.yr || 0, need: needFromLink(typeof f.nd === 'string' ? f.nd : '', tpl), slots: slots,
       loads: (typeof f.ld === 'string' ? f.ld.split(',') : []).reduce(function (o, it) { const v = it.split('.'); o[v[0]] = +v[1]; return o; }, {}),
       skip: (typeof f.sk === 'string' ? f.sk.split(',') : []).map(function (it) { const m = /^o(\d+)$/.exec(it); const typed = dec(it); return m ? { code: '', o: base[+m[1]] ? base[+m[1]].o : '' } : { code: normCode(typed) || typed, o: '' }; }),
@@ -781,7 +803,7 @@
       state.picks[key] = g.picks;
       state.done[key] = g.done;
       delete state.edits[key];
-      if (f.co === 'p') state.cohortFor[key] = 'pre2027'; else delete state.cohortFor[key];
+      if (f.co === 'p') { state.cohortFor[key] = 'pre2027'; state.began = PAST_STARTS.indexOf(+f.st) >= 0 ? +f.st : PAST_START; } else delete state.cohortFor[key];
     }
     state.campus = PRIMARY_CAMPUSES.indexOf(f.c) >= 0 ? f.c : '';
     state.load = f.pt === true ? 'PT' : 'FT';
@@ -921,29 +943,101 @@
     const slots = guideSlots(key, state.picks[key] || {}, state.done[key] || {}, guideCohort(key));
     return indexSlots({ key: key, deg: deg, opt: opt, slots: slots, custom: false });
   }
-  // A WSLSA pathway's slots. In the pre-2027 structure the three core subjects new in 2027 are LLB Alternate slots
-  // (each keeps its place and takes an LLB Alternate as a choice). Its sessions all fall in 2027 or later, so every
-  // subject shows under its 2027 code, the one a student enrols in.
+  // A WSLSA pathway in the pre-2027 structure. The law subjects sit in the sessions the University's own pre-2027
+  // sequence had them in, as near as the pathway's non-law subjects allow, and the rest of the law places are LLB
+  // Alternates: eight of them, as the degree had before three core subjects were added in 2027. Every row keeps its id and
+  // its order, so a student's choices and ticks stay with it when they change Handbook.
+  const PRE_PATHS = {};
+  function prePath(key) {
+    if (PRE_PATHS[key]) return PRE_PATHS[key];
+    const rows = PATH[key];
+    const deg = DEG[key.split('|')[0]];
+    const llb = rows.find(function (r) { return r.kind === 'llb'; });
+    if (!llb) return (PRE_PATHS[key] = rows);
+    const seqs = (PRE_FOR[deg.code] || []).filter(function (q) { return /start-year/i.test(q.name) && !/part-time/i.test(q.name); });
+    const span = function (q) { return q.rows.reduce(function (m, r) { return Math.max(m, r.y); }, 0); };
+    const seq = seqs.filter(function (q) { return span(q) === deg.ftYears; })[0] || seqs[0];
+    const home = {};
+    if (seq) seq.rows.forEach(function (r, i) { if (r.code && !home[r.code] && r.s !== 'Summer') home[r.code] = { k: orderIdx(r.y, r.s), at: i }; });
+    const free = [];
+    const put = {};
+    const named = [];
+    const alts = [];
+    rows.forEach(function (r, i) {
+      const alt = r.kind === 'llb' || isNewCore(r);
+      if (!alt && !(r.kind === 'fixed' && typeGroup(r.type) === 'law')) return;
+      const spot = { k: orderIdx(r.year, r.session), year: r.year, session: r.session, slot: r.slot };
+      free.push(spot);
+      if (alt) alts.push({ r: r, k: spot.k, spot: spot });
+      else named.push({ r: r, want: home[LEGACY_OF[r.code] || r.code] || { k: spot.k, at: 1000 + i } });
+    });
+    const take = function (r, spot) { free.splice(free.indexOf(spot), 1); put[r.id] = spot; };
+    const nearest = function (k) {
+      return free.slice().sort(function (a, b) { return (a.k % 3 === k % 3 ? 0 : 1) - (b.k % 3 === k % 3 ? 0 : 1) || Math.abs(a.k - k) - Math.abs(b.k - k) || b.k - a.k || a.slot - b.slot; })[0];
+    };
+    named.sort(function (a, b) { return a.want.k - b.want.k || a.want.at - b.want.at; }).forEach(function (x) { take(x.r, nearest(x.want.k)); });
+    // an LLB Alternate stays where the pathway has it when that place is still free
+    alts.forEach(function (x) { if (free.indexOf(x.spot) >= 0) take(x.r, x.spot); });
+    alts.forEach(function (x) { if (!put[x.r.id]) take(x.r, nearest(x.k)); });
+    // the first two years are for the law core, so an Alternate there trades places with the next core subject that runs
+    // in the same session type
+    for (;;) {
+      const early = alts.filter(function (x) { return put[x.r.id].year <= 2; }).sort(function (a, b) { return put[a.r.id].k - put[b.r.id].k; }).map(function (x) {
+        const at = put[x.r.id];
+        return { x: x, core: named.filter(function (n) { const k = put[n.r.id].k; return k > at.k && k % 3 === at.k % 3; }).sort(function (a, b) { return put[a.r.id].k - put[b.r.id].k || a.want.k - b.want.k || a.want.at - b.want.at; })[0] };
+      }).filter(function (e) { return e.core; })[0];
+      if (!early) break;
+      const spot = put[early.x.r.id];
+      put[early.x.r.id] = put[early.core.r.id];
+      put[early.core.r.id] = spot;
+    }
+    return (PRE_PATHS[key] = rows.map(function (r) {
+      const at = put[r.id];
+      if (!at) return r;
+      const moved = { year: at.year, session: at.session, slot: at.slot };
+      if (isNewCore(r)) return Object.assign({}, llb, { id: r.id, cp: r.cp, newCore: r }, moved);
+      // a subject moved to the other session type goes by what the guides list for it there
+      return Object.assign({}, r, moved, at.session !== r.session && r.kind === 'fixed' ? { offered: sessionValue(GLOBAL_BY_CODE[r.code] || { autumn: '', spring: '' }, at.session) } : null);
+    }));
+  }
+  function pathRows(key, cohort) { return cohort === 'pre2027' ? prePath(key) : PATH[key]; }
+  // Which half of a full-time session each row falls in when it is studied part-time, at up to 20 CP a half
+  function partTimeHalf(rows) {
+    const groups = {};
+    const second = {};
+    rows.forEach(function (r) { (groups[r.year + r.session] = groups[r.year + r.session] || []).push(r); });
+    Object.keys(groups).forEach(function (k) {
+      let cum = 0;
+      let late = false;
+      groups[k].slice().sort(function (a, b) { return a.slot - b.slot; }).forEach(function (r) {
+        if (!late && cum + r.cp <= LOAD_CP.PT) cum += r.cp; else { late = true; second[r.id] = 1; }
+      });
+    });
+    return second;
+  }
+  // A WSLSA pathway's slots. In the pre-2027 structure each subject goes by the code a student who started in that year
+  // enrols in: the pre-2027 one for as long as it is offered.
   function guideSlots(key, picks, done, cohort) {
     const deg = DEG[key.split('|')[0]];
     const opt = OPT[key];
-    const pre = cohort === 'pre2027';
-    const llb = pre ? PATH[key].find(function (r) { return r.kind === 'llb'; }) : null;
-    return PATH[key].map(function (raw) {
-      if (llb && raw.kind === 'fixed' && NEW_2027_CORES.indexOf(raw.code) >= 0) {
-        const s = resolveSlot(Object.assign({}, llb, { id: raw.id, year: raw.year, session: raw.session, slot: raw.slot, cp: raw.cp }), deg, opt, picks, done);
-        s.stand = llb;
-        s.newCore = raw;
-        return s;
-      }
-      return resolveSlot(raw, deg, opt, picks, done);
+    if (cohort !== 'pre2027') return PATH[key].map(function (raw) { return resolveSlot(raw, deg, opt, picks, done); });
+    const rows = prePath(key);
+    const second = state.load === 'PT' ? partTimeHalf(rows) : null;
+    return rows.map(function (raw) {
+      const year = second ? raw.year * 2 - (second[raw.id] ? 0 : 1) : raw.year;
+      const code = raw.kind === 'fixed' ? codeFor(raw.code, cohort, state.began + year - 1, true) : raw.code;
+      const old = code !== raw.code;
+      const s = resolveSlot(old ? Object.assign({}, raw, { code: code, title: LEGACY[code], offered: '' }) : raw, deg, opt, picks, done);
+      if (old) { s.legacy = true; s.offer = null; s.twin = raw; }
+      if (raw.newCore) { s.stand = PATH[key].find(function (r) { return r.kind === 'llb'; }); s.newCore = raw.newCore; }
+      return s;
     });
   }
   // A WSLSA pathway as the student has it, as plan slots: their choices and ticks, in the structure it is shown in.
   function pathwayCopy(key) {
     const deg = DEG[key.split('|')[0]];
     const cohort = guideCohort(key);
-    return sanitiseCustom({ name: deg.title, code: deg.code, cp: deg.cp, tpl: key, start: 0, pace: 0, cohort: cohort === 'pre2027' ? 'pre2027' : '', slots: templateSlots(key, true) });
+    return sanitiseCustom({ name: deg.title, code: deg.code, cp: deg.cp, tpl: key, start: guideStart(key), byBook: cohort === 'pre2027', pace: 0, cohort: '', slots: templateSlots(key, true) });
   }
   // Every pathway can be edited in place. The first change to one copies it, with the student's choices and ticks, into
   // an edited copy kept for that pathway alone, which the page then shows in its place, so no separate plan is needed.
@@ -1095,9 +1189,9 @@
   }
   const GUIDE_KIND = { law: ['Law core subject', 'Law core subjects'], core: ['other required subject', 'other required subjects'], llb: ['LLB Alternate slot', 'LLB Alternate slots'], elective: ['elective', 'electives'], choice: ['choice', 'choices'], open: ['open subject slot', 'open subject slots'] };
   function guideNote(r) {
-    if (r.was) return 'Replaces pre-2027 ' + r.was + (PHASE_YEAR[r.was] ? ' · last offered ' + PHASE_YEAR[r.was] : '');
-    if (LEGACY[r.code]) return 'Pre-2027 subject' + (PHASE_YEAR[r.code] ? ' · last offered ' + PHASE_YEAR[r.code] + (LEGACY_EQUIVALENTS[r.code] ? ' · after that, ' + LEGACY_EQUIVALENTS[r.code] : '') : '');
-    if (LEGACY_OF[r.code] && ctxCohort(lastCtx) === 'pre2027') return 'Replaces pre-2027 ' + LEGACY_OF[r.code] + (PHASE_YEAR[LEGACY_OF[r.code]] ? ' · last offered ' + PHASE_YEAR[LEGACY_OF[r.code]] : '');
+    if (r.was) return 'Replaces ' + r.was + (PHASE_YEAR[r.was] ? ' · last offered ' + PHASE_YEAR[r.was] : '');
+    if (LEGACY[r.code]) return PHASE_YEAR[r.code] ? 'Last offered ' + PHASE_YEAR[r.code] : 'Pre-2027 subject';
+    if (LEGACY_OF[r.code] && ctxCohort(lastCtx) === 'pre2027') return 'Replaces ' + LEGACY_OF[r.code] + (PHASE_YEAR[LEGACY_OF[r.code]] ? ' · last offered ' + PHASE_YEAR[LEGACY_OF[r.code]] : '');
     return '';
   }
   function renderGuide(ctx) {
@@ -1149,7 +1243,7 @@
       order.map(function (k) { return '<li><b>' + count(k) + '</b> (' + cpOf(kinds[k]) + ' CP)' + (k === 'law' || k === 'core' ? ': ' + kinds[k].map(function (r) { return esc(r.code); }).join(', ') : '') + '</li>'; }).join('') +
       '<li class="gc-total"><b>' + g.cp + ' CP</b> remaining of ' + ctx.plan.cp + ' CP</li></ul>' +
       (g.skipped ? '<p class="guide-counted guide-skipped">' + plural(g.skipped, 'suggestion') + ' dismissed. <button type="button" class="linkish" data-action="guide-restore">Restore</button></p>' : '') +
-      (g.counted.length ? '<p class="guide-counted">Already counted, so not listed again: ' + g.counted.map(function (c) { return esc(c.from) + ' for ' + esc(c.to); }).join(', ') + '.</p>' : '') +
+      (g.counted.length && ctxCohort(ctx) !== 'pre2027' ? '<p class="guide-counted">Already counted, so not listed again: ' + g.counted.map(function (c) { return esc(c.from) + ' for ' + esc(c.to); }).join(', ') + '.</p>' : '') +
       (ctx.tdeg ? '<button type="button" class="text-btn strong guide-compare" data-action="handbook-compare">Compare Pre-2027 vs 2027 Handbook for my progress →</button>' : '') + '</div>' +
       '<div class="guide-plan"><h3>Suggested session by session</h3><div class="guide-sessions">' + sessions.map(function (gs, i) {
         const cp = gs.items.reduce(function (a, x) { return a + x.r.cp; }, 0);
@@ -1272,6 +1366,35 @@
       return { y: s.year, s: s.session, code: s.pending ? '' : s.code, title: s.custom ? s.title : '', cp: s.cp, o: s.id, done: s.done };
     });
   }
+  // The codes of the subjects still ahead, for the structure and the calendar year each sits in.
+  function recoded(slots, cohort, start, open) {
+    const held = {};
+    slots.forEach(function (x) { if (x.code) held[x.code] = 1; });
+    return slots.map(function (x) {
+      if (!x.code || x.done || orderIdx(x.y, x.s) < (open || 0)) return x;
+      const to = codeFor(x.code, cohort, (start || START_YEAR) + x.y - 1, startedBefore(start));
+      if (to === x.code || held[to]) return x;
+      held[to] = 1;
+      return Object.assign({}, x, { code: to, title: '' });
+    });
+  }
+  // Slots still where their pathway puts them move to the sessions the other Handbook has them in. Ones the student has
+  // moved or completed stay, and nothing moves if a session would then carry more than it did.
+  function rehomed(tpl, slots, cohort) {
+    const from = {};
+    const to = {};
+    pathRows(tpl, cohort === 'pre2027' ? '2027' : 'pre2027').forEach(function (r) { from[r.id] = r; });
+    pathRows(tpl, cohort).forEach(function (r) { to[r.id] = r; });
+    const load = function (list) { const m = {}; list.forEach(function (x) { const k = orderIdx(x.y, x.s); m[k] = (m[k] || 0) + x.cp; }); return m; };
+    const out = slots.map(function (x) {
+      const a = from[x.o];
+      const b = to[x.o];
+      return !a || x.done || x.y !== a.year || x.s !== a.session || (a.year === b.year && a.session === b.session) ? x : Object.assign({}, x, { y: b.year, s: b.session });
+    });
+    const was = load(slots);
+    const now = load(out);
+    return Object.keys(now).some(function (k) { return now[k] > Math.max(LOAD_CP.FT, was[k] || 0); }) ? slots : out;
+  }
   // The rows of a pathway that matter to the Handbook structures: its LLB Alternate slots and its core subjects new in 2027.
   function structureRows(tpl) {
     const out = { rows: {}, llb: [], isLLB: {}, core: {}, alt: {} };
@@ -1291,21 +1414,16 @@
   // To the 2027 structure: each of those slots still open takes its core subject back, one holding an LLB Alternate keeps
   // it as an LLB Alternate slot, and while the plan has more LLB Alternate slots than the pathway, an open one becomes
   // each core subject still missing: where the pathway has it, else the latest in a session of the kind it runs in.
-  function restructure(tpl, slots, cohort, start) {
+  function restructure(tpl, slots, cohort, start, byBook) {
     const t = structureRows(tpl);
     const pre = cohort === 'pre2027';
-    const open = start ? firstOpenIdx(start) : 0;
+    const open = start && !byBook ? firstOpenIdx(start) : 0;
     const kept = function (x) { return x.done || orderIdx(x.y, x.s) < open; };
     const held = {};
     slots.forEach(function (x) { if (x.code) held[x.code] = 1; });
-    // a subject still ahead goes by the code a student enrols in that year: the 2027 one from 2027
-    const out = slots.map(function (x) {
-      if (kept(x) || !x.code) return x;
-      const to = codeFor(x.code, cohort, (start || START_YEAR) + x.y - 1, startedBefore(start));
-      if (to === x.code || held[to]) return x;
-      held[to] = 1;
-      return Object.assign({}, x, { code: to, title: '' });
-    });
+    // a subject still ahead goes by the code a student enrols in that year
+    const out = recoded(start && !byBook ? slots : rehomed(tpl, slots, cohort), cohort, start, open);
+    out.forEach(function (x) { if (x.code) held[x.code] = 1; });
     if (!t.llb.length) return out;
     if (pre) {
       return out.map(function (x) {
@@ -1446,7 +1564,7 @@
     });
     // where and when a subject runs no longer matters once it is passed
     // nor does it for a session that has already begun: what a student took then ran then, whatever 2027 offers
-    const begun = ctx.custom && ctx.plan.start ? firstOpenIdx(ctx.plan.start) : 0;
+    const begun = ctxBegun(ctx);
     const live = ctx.slots.filter(function (s) { return !s.pending && s.offer && !s.done && orderIdx(s.year, s.session) >= begun; });
     const tbc = live.filter(function (s) { return s.offer.tbc; });
     const y2026 = live.filter(function (s) { return s.offer.y2026 && !s.offer.tbc; });
@@ -1521,24 +1639,15 @@
       // Indicative part-time reflow: each full-time session is split into two 20 CP halves. The first
       // half runs in part-time year 2y-1 and the second in year 2y, always in the same session type,
       // so every subject stays in a session it is offered in.
-      const groups = {};
-      ctx.slots.forEach(function (s) { (groups[s.year + s.session] = groups[s.year + s.session] || []).push(s); });
-      Object.keys(groups).forEach(function (k) {
-        const list = groups[k].slice().sort(function (a, b) { return a.raw.slot - b.raw.slot; });
-        let cum = 0;
-        let second = false;
-        list.forEach(function (s) {
-          if (!second && cum + s.cp <= LOAD_CP.PT) { cum += s.cp; slotIn(s.year * 2 - 1, s.session, s); }
-          else { second = true; slotIn(s.year * 2, s.session, s); }
-        });
-      });
+      const second = partTimeHalf(ctx.slots.map(function (s) { return { id: s.id, year: s.year, session: s.session, slot: s.raw.slot, cp: s.cp }; }));
+      sortSlots(ctx.slots).forEach(function (s) { slotIn(s.year * 2 - (second[s.id] ? 0 : 1), s.session, s); });
     }
     return Object.keys(years).map(Number).sort(function (a, b) { return a - b; }).map(function (y) { return years[y]; });
   }
   // Calendar dates assume a start in Autumn 2027 (START_YEAR), the intake these guides are for, except in a plan
   // imported from a student's results, which starts the year they did. Summer runs over the break after
   // Spring, so it spans two calendar years.
-  function planStart() { const p = editPlan(); return p && p.start ? p.start : START_YEAR; }
+  function planStart() { const p = editPlan(); return (p ? p.start : guideStart(currentKey())) || START_YEAR; }
   function calYear(y) { return planStart() + y - 1; }
   function termName(year, sess) { return sess === 'Summer' ? 'Summer ' + year + '/' + String(year + 1).slice(2) : sess + ' ' + year; }
   function sessionLabel(y, sess) { return termName(calYear(y), sess); }
@@ -1557,7 +1666,7 @@
   // the first session with a subject not yet ticked off; in a plan with past years, sessions that have
   // already begun are passed over, as their subjects are under way
   function nextSession(ctx) {
-    const open = ctx.custom && ctx.plan.start ? firstOpenIdx(ctx.plan.start) : 0;
+    const open = ctxBegun(ctx);
     return sessionsInOrder(ctx).find(function (x) { return orderIdx(x.year, x.session) >= open && x.slots.some(function (s) { return !s.done; }); }) || null;
   }
 
@@ -1896,7 +2005,8 @@
     const cohort = ctxCohort(ctx);
     const handbook = '<div class="select-wrap"><select id="sel-cohort" aria-label="Handbook" title="' + esc(COHORT_LABEL[cohort]) + '">' +
       '<option value="2027"' + (cohort === '2027' ? ' selected' : '') + ' title="' + esc(COHORT_LABEL['2027']) + '">2027 Handbook</option>' +
-      '<option value="pre2027"' + (cohort === 'pre2027' ? ' selected' : '') + ' title="Started in 2026 or earlier. ' + esc(COHORT_LABEL.pre2027) + '">Pre-2027 Handbook</option></select></div>';
+      '<option value="pre2027"' + (cohort === 'pre2027' ? ' selected' : '') + ' title="Started in 2026 or earlier. ' + esc(COHORT_LABEL.pre2027) + '">Pre-2027 Handbook</option></select></div>' +
+      (cohort === 'pre2027' && (!ctx.custom || ctx.plan.byBook) ? '<label class="began"><span>Started</span><span class="select-wrap"><select id="sel-began" aria-label="Year you started" title="The year you started your degree">' + PAST_STARTS.map(function (y) { return '<option value="' + y + '"' + (y === planStart() ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></span></label>' : '');
     $('#dock').innerHTML =
       '<div class="field"><label for="sel-degree">Degree</label>' + degSelect + '</div>' +
       '<div class="field">' + (isCustom() ? '<label for="custom-name">Degree name</label>' : deg.fixedStructure ? '<span class="field-label">Major / minor</span>' : '<label for="sel-major">Major / minor</label>') + majorField + '</div>' +
@@ -1924,7 +2034,7 @@
   // goes to the nearest session not yet begun that the subject runs in and that has room for it.
   function fixable(ctx) {
     if (state.load === 'PT') return [];
-    const begun = ctx.custom && ctx.plan.start ? firstOpenIdx(ctx.plan.start) : 0;
+    const begun = ctxBegun(ctx);
     const out = ctx.risks.notOffered.filter(function (s) { return orderIdx(s.year, s.session) >= begun; }).map(function (s) { return { s: s, why: 'not offered in ' + s.session }; });
     ctx.risks.overload.forEach(function (l) {
       if (orderIdx(l.year, l.session) < begun) return;
@@ -2160,7 +2270,7 @@
     const flags = [];
     const flag = function (cls, text, tip) { return '<span class="flag ' + cls + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + text + '</span>'; };
     if (s.done) flags.push(flag('flag-done', '✓ Completed'));
-    const begun = ctx.custom && ctx.plan.start ? firstOpenIdx(ctx.plan.start) : 0;
+    const begun = ctxBegun(ctx);
     const ahead = orderIdx(s.year, s.session) >= begun;
     const live = s.offer && !s.done && ahead;
     if (live && s.offer.tbc) flags.push(flag('flag-tbc', 'Session TBC', '2027 session not yet published'));
@@ -2172,10 +2282,14 @@
     if (s.custom) flags.push(flag('flag-chosen', 'Custom'));
     const pre = ctxCohort(ctx) === 'pre2027';
     // the pre-2027 structure, in a few words on the card and in full when the pointer rests on them
-    if (s.newCore) flags.push(flag('flag-legacy', 'In place of ' + esc(s.newCore.code), 'Pre-2027 structure: an LLB Alternate in place of ' + s.newCore.code + ' ' + s.newCore.title + ', a core subject only from 2027'));
-    if (!s.done && !s.pending && s.legacy) flags.push(flag('flag-legacy', 'Pre-2027 subject', 'A pre-2027 subject' + (PHASE_YEAR[s.code] ? ', last offered ' + PHASE_YEAR[s.code] : '') + (LEGACY_EQUIVALENTS[s.code] ? '. From 2027 enrol in ' + LEGACY_EQUIVALENTS[s.code] + ' instead' : '')));
-    if (s.done && !s.pending && LEGACY_EQUIVALENTS[s.code] && (s.twin || pre)) flags.push(flag('flag-done', 'Counts for ' + esc(LEGACY_EQUIVALENTS[s.code]), 'The two count as one subject, so ' + LEGACY_EQUIVALENTS[s.code] + ' is not needed as well'));
-    if (pre && !s.done && !s.pending && LEGACY_OF[s.code]) flags.push(flag('flag-legacy', 'Replaces Pre-2027 ' + LEGACY_OF[s.code], 'The subject to enrol in from 2027, in place of ' + LEGACY_OF[s.code] + ' ' + LEGACY[LEGACY_OF[s.code]] + (PHASE_YEAR[LEGACY_OF[s.code]] ? ', last offered ' + PHASE_YEAR[LEGACY_OF[s.code]] : '')));
+    if (!s.done && !s.pending && s.legacy && ahead) {
+      const tip = 'A pre-2027 subject' + (PHASE_YEAR[s.code] ? ', last offered ' + PHASE_YEAR[s.code] : '') + (LEGACY_EQUIVALENTS[s.code] ? '. After that, enrol in ' + LEGACY_EQUIVALENTS[s.code] + ' instead' : '');
+      if (!pre) flags.push(flag('flag-legacy', 'Pre-2027 subject', tip));
+      else if (PHASE_YEAR[s.code]) flags.push(flag('flag-legacy', 'Last offered ' + PHASE_YEAR[s.code], tip));
+    }
+    // on the pre-2027 structure a pre-2027 subject simply counts as itself
+    if (s.done && !s.pending && LEGACY_EQUIVALENTS[s.code] && !pre && s.twin) flags.push(flag('flag-done', 'Counts for ' + esc(LEGACY_EQUIVALENTS[s.code]), 'The two count as one subject, so ' + LEGACY_EQUIVALENTS[s.code] + ' is not needed as well'));
+    if (pre && !s.done && !s.pending && LEGACY_OF[s.code]) flags.push(flag('flag-legacy', 'Replaces ' + LEGACY_OF[s.code], 'The subject to enrol in by then, in place of ' + LEGACY_OF[s.code] + ' ' + LEGACY[LEGACY_OF[s.code]] + (PHASE_YEAR[LEGACY_OF[s.code]] ? ', last offered ' + PHASE_YEAR[LEGACY_OF[s.code]] : '')));
     if (s.listSubject) flags.push(flag('flag-2026', 'WSU subject list', 'Added from the WSU subject list'));
     if (offCampus) flags.push(flag('flag-campus', 'Not at ' + state.campus));
     if (ctx.risks.advisor.some(function (a) { return a.flagSlot === s; })) flags.push('<button type="button" class="flag flag-warn" data-action="open-advisory">Check prerequisite</button>');
@@ -2194,7 +2308,7 @@
   function slotOffer(s, ctx) {
     if (s.pending || s.done) return '';
     // a session that has begun shows no 2027 offering: what ran then is not what the 2027 guides list
-    if (ctx && ctx.custom && ctx.plan.start && orderIdx(s.year, s.session) < firstOpenIdx(ctx.plan.start)) return '';
+    if (ctx && orderIdx(s.year, s.session) < ctxBegun(ctx)) return '';
     if (s.session === 'Summer') return '<span class="muted small" title="The 2027 guides list Autumn and Spring sessions only">Check Handbook</span>';
     if (s.legacy) return '<span class="muted small" title="A pre-2027 subject: the 2027 guides do not list its sessions">Check Handbook</span>';
     if (s.listSubject) return '<span class="muted small" title="The WSU subject list has no session or campus data">Check Handbook</span>';
@@ -2460,7 +2574,7 @@
       : ctx.custom && ctx.plan.pace ? '<p class="pt-note"><b>Re-paced plan.</b> Completed subjects stay where you took them, and the rest runs at up to ' + ctx.plan.pace + ' CP a session, in sessions each subject is offered in, after its known prerequisites. Confirm it with your Academic Program Advisor before you enrol.</p>' : '';
     const edit = !pt;
     const folded = foldedYears(ctx, years);
-    const begun = ctx.custom && ctx.plan.start ? firstOpenIdx(ctx.plan.start) : 0;
+    const begun = ctxBegun(ctx);
     ctx.shownYears = years.length ? years[years.length - 1].year : 1;
     // cards glide by subject, as slot numbers shift when a custom plan changes; names must be unique
     const named = {};
@@ -2594,7 +2708,7 @@
     return list.map(function (c) { return c === core ? { component: c.component, cp: c.cp - shift, was: c.cp } : c === llb ? { component: c.component, cp: c.cp + shift, was: c.cp } : c; });
   }
   function structureNote(ctx) {
-    return ctxCohort(ctx) === 'pre2027' ? '<p class="small muted structure-note"><b>Pre-2027 structure.</b> LAWS 2019, LAWS 3099 and LAWS 3102 are core subjects only from 2027, so the Law core is 30 CP smaller and the LLB Alternates 30 CP larger than the 2027 Handbook shows.</p>' : '';
+    return ctxCohort(ctx) === 'pre2027' ? '<p class="small muted structure-note"><b>Pre-2027 structure.</b> 160 CP of Law core and 80 CP of LLB Alternates, as the University set the degree before 2027.</p>' : '';
   }
   function customStructure(ctx) {
     const areas = {};
@@ -2730,12 +2844,6 @@
       'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck, contact the Law Enquiry Team at ' + LAW_ENQUIRY + ' or your Academic Program Advisor.',
       'If you started your degree before 2027, plan your 2027 subjects with the 2026 Handbook, which reflects the curriculum for your course.'].filter(Boolean).join(' ');
   }
-  // From the School of Law's announcement to current students, 26 October 2026: final offering of each subject.
-  const PHASE_OUT = [
-    [2027, [['LAWS 2004', 'Criminal Law'], ['LAWS 1009', 'Legal Analysis and Critique']]],
-    [2028, [['LAWS 2015', 'Professional Responsibility and Legal Ethics'], ['LAWS 2001', 'Alternative Dispute Resolution']]],
-    [2029, [['LAWS 4004', 'Criminal Procedure and Evidence'], ['LAWS 4013', 'Civil Procedure and Arbitration']]],
-  ];
   // ======================================================================== Law Enquiry box
   // The School's 2027 advice, its contact and a drafted email, in a box that stays out of the way: a pill
   // until the student opens it, and a pill again once they press anywhere else or Esc.
@@ -3060,7 +3168,7 @@
   }
 
   // an edited pathway, or the student's own plan copied from one, can go back to the WSLSA order
-  function canResetSequence(ctx) { return !!(ctx.edit || (isCustom() && ctx.plan.tpl && !ctx.plan.start)); }
+  function canResetSequence(ctx) { return !!(ctx.edit || (isCustom() && ctx.plan.tpl && (!ctx.plan.start || ctx.plan.byBook))); }
   function renderSectionHead(ctx) {
     $('#section-kicker').innerHTML = (ctx.edit ? 'Your edited pathway' : ctx.custom ? 'Custom pathway' : 'Recommended pathway') + ' <i>·</i> 2027';
     const item = function (action, label, title, off) { return '<button type="button" class="tbtn pop-item" data-action="' + action + '"' + (title ? ' title="' + esc(title) + '"' : '') + (off ? ' disabled' : '') + '>' + label + '</button>'; };
@@ -3175,21 +3283,25 @@
 
   // ---- ticking a subject off changes the card in place, so its checkbox spring, strike-through and fade
   // can play, and updates only the numbers and panels that depend on it
-  // The dock's Handbook choice: a WSLSA pathway is shown in that structure, and a plan is moved to it.
+  // The Handbook choice: a WSLSA pathway is shown in that structure, and a plan is moved to it. A plan with no start year
+  // of its own takes one with the pre-2027 structure, and gives it back with the 2027 one.
+  function movePlan(plan, cohort) {
+    const pre = cohort === 'pre2027';
+    if (pre && !plan.start) { plan.start = state.began; plan.byBook = true; }
+    else if (!pre && plan.byBook) { plan.start = 0; plan.byBook = false; }
+    plan.cohort = cohort === startCohort(plan.start) ? '' : cohort;
+    if (!plan.tpl) { plan.slots = recoded(plan.slots, cohort, plan.start, plan.start && !plan.byBook ? firstOpenIdx(plan.start) : 0); return; }
+    // the plan's subjects and what it still needs both move to the structure
+    plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start, plan.byBook);
+    plan.need = restructureNeed(plan, cohort);
+  }
   function setCohort(cohort) {
     cohort = cohort === 'pre2027' ? 'pre2027' : '2027';
     const plan = editPlan();
     const pre = cohort === 'pre2027';
     if (cohort === (plan ? cohortOf(plan) : guideCohort(currentKey()))) return;
     noteChange('switched to the ' + (pre ? 'pre-2027' : '2027') + ' structure');
-    if (plan) {
-      plan.cohort = cohort === startCohort(plan.start) ? '' : cohort;
-      if (plan.tpl) {
-        // the plan's subjects and what it still needs both move to the structure
-        plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start);
-        plan.need = restructureNeed(plan, cohort);
-      }
-    }
+    if (plan) movePlan(plan, cohort);
     // a WSLSA pathway remembers the choice with or without an edited copy, so resetting it shows the same structure
     if (!isCustom()) {
       if (pre) state.cohortFor[currentKey()] = 'pre2027'; else delete state.cohortFor[currentKey()];
@@ -3201,8 +3313,20 @@
     if (plan) plan.slots.forEach(function (x) { if (x.code) used[x.code] = 1; });
     const missing = pre || !plan || !plan.tpl || plan.need.length ? [] : Object.keys(structureRows(plan.tpl).core).filter(function (code) { return !used[code]; });
     toast(pre
-      ? 'Showing the pre-2027 structure: LAWS 2019, LAWS 3099 and LAWS 3102 are LLB Alternate slots, and each 2027 subject that replaces a pre-2027 one says which.'
-      : 'Showing the 2027 structure: LAWS 2019, LAWS 3099 and LAWS 3102 are core subjects, in place of three LLB Alternate slots.' + (missing.length ? ' Your plan has no open LLB Alternate slot to give ' + missing.join(' or ') + ', so the Suggested Remaining Guide lists ' + (missing.length === 1 ? 'it' : 'them') + ' to add.' : ''), { action: 'undo', label: 'Undo' });
+      ? 'Showing the pre-2027 degree, for a student who started in ' + planStart() + ': the pre-2027 law subjects, with 80 CP of LLB Alternates.'
+      : 'Showing the 2027 structure: LAWS 2019, LAWS 3099 and LAWS 3102 are core subjects, in place of three LLB Alternate slots.' + (missing.length ? ' Your plan has no open LLB Alternate slot to give ' + missing.join(' or ') + ', so the Suggested Remaining Guide lists ' + (missing.length === 1 ? 'it' : 'them') + '.' : ''), { action: 'undo', label: 'Undo' });
+  }
+  // The year a pre-2027 student started, chosen beside the Handbook. It moves the calendar, and a law subject goes by its
+  // 2027 code only in a year after its final offering.
+  function setBegan(year) {
+    if (PAST_STARTS.indexOf(year) < 0 || year === planStart()) return;
+    noteChange('set the start year to ' + year);
+    state.began = year;
+    const plan = editPlan();
+    if (plan && plan.byBook) { plan.start = year; plan.slots = recoded(plan.slots, 'pre2027', year, 0); }
+    ui.folded = null;
+    renderMoving();
+    toast('Your plan now starts in Autumn ' + year + '.', { action: 'undo', label: 'Undo' });
   }
   // Move ▾ on a card: any session of the plan, or a new year
   function quickMove(slotId, value) {
@@ -3249,7 +3373,7 @@
     }
     const plan = state.custom;
     const old = plan.slots;
-    plan.slots = restructure(plan.tpl, templateSlots(plan.tpl, false), cohortOf(plan));
+    plan.slots = restructure(plan.tpl, templateSlots(plan.tpl, false), cohortOf(plan), plan.start, plan.byBook);
     plan.pace = 0;
     plan.years = 0;
     plan.need = [];
@@ -4239,7 +4363,7 @@
     const places = shownPlaces(ctx);
     const base = ctx.custom ? ctx.plan.slots : templateSlots(ctx.key, true);
     const whole = o.scope === 'whole';
-    const began = ctx.custom && ctx.plan.start ? firstOpenIdx(ctx.plan.start) : 0;
+    const began = ctxBegun(ctx);
     const shift = o.intake === planIntake(ctx) ? 0 : o.intake === 'Spring' ? 1 : -1;
     let rows = ctx.slots.map(function (s, i) {
       const locked = !whole && (s.done || places[s.id] < began);
@@ -4284,7 +4408,7 @@
         converted.push(r.code);
         asSlot(r, llb, '');
       });
-    } else if (ctx.custom && cohortOf(ctx.plan) === 'pre2027' && tplKey && llb) {
+    } else if (ctxCohort(ctx) === 'pre2027' && tplKey && llb) {
       const held = {};
       rows.forEach(function (r) { if (r.code) held[r.code] = 1; });
       const isLLB = {};
@@ -4437,8 +4561,10 @@
     const slots = res.rows.slice().sort(function (a, b) { return a.k - b.k || a.order - b.order; }).map(function (r) {
       return Object.assign({}, r.slot, { y: Math.floor(r.k / 3) + 1, s: PLAN_SESSIONS[r.k % 3] });
     });
+    const start = o.start >= START_YEAR && o.cohort === 'pre2027' ? state.began : o.start;
+    const byBook = start < START_YEAR && (ctx.custom ? !!ctx.plan.byBook || !ctx.plan.start : true);
     // a re-paced plan runs at one load, so loads set by hand go; the student's notes stay with their sessions
-    return sanitiseCustom(Object.assign(head, { start: o.start === START_YEAR ? 0 : o.start, pace: o.load, cohort: o.cohort, slots: slots, notes: ctx.custom ? ctx.plan.notes : {}, skip: ctx.custom ? ctx.plan.skip : [] }));
+    return sanitiseCustom(Object.assign(head, { start: start === START_YEAR ? 0 : start, byBook: byBook, pace: o.load, cohort: o.cohort, slots: recoded(slots, o.cohort, start, byBook ? 0 : firstOpenIdx(start)), notes: ctx.custom ? ctx.plan.notes : {}, skip: ctx.custom ? ctx.plan.skip : [] }));
   }
   function paceSummary(res, o) {
     const rest = res.todo.reduce(function (a, r) { return a + r.cp; }, 0);
@@ -4862,11 +4988,7 @@
     const ctx = lastCtx;
     const tpl = ctx.custom ? ctx.plan.tpl : ctx.key;
     const plan = JSON.parse(JSON.stringify(ctx.custom ? ctx.plan : pathwayCopy(ctx.key)));
-    if (cohortOf(plan) !== cohort) {
-      plan.slots = restructure(tpl, plan.slots, cohort, plan.start);
-      plan.need = restructureNeed(plan, cohort);
-      plan.cohort = cohort === startCohort(plan.start) ? '' : cohort;
-    }
+    if (cohortOf(plan) !== cohort) movePlan(plan, cohort);
     const c = withGuide(buildCustomContext(plan));
     const t = structureRows(tpl);
     const items = c.guide ? c.guide.items : [];
@@ -5036,7 +5158,7 @@
   let historyView = null;
   let historyNote = '';
   let historyMerge = '';
-  function planPart() { return JSON.stringify({ picks: state.picks, done: state.done, custom: state.custom, edits: state.edits, cohortFor: state.cohortFor }); }
+  function planPart() { return JSON.stringify({ picks: state.picks, done: state.done, custom: state.custom, edits: state.edits, cohortFor: state.cohortFor, began: state.began }); }
   // which plan was on screen travels with it, so an undo always shows the plan it changed
   function viewPart() { return { mode: state.mode, degree: state.degree, majorFor: Object.assign({}, state.majorFor), load: state.load }; }
   function noteChange(label, merge) {
@@ -5086,6 +5208,7 @@
     state.custom = plan.custom;
     state.edits = plan.edits || {};
     state.cohortFor = plan.cohortFor || {};
+    if (plan.began) state.began = plan.began;
     state.mode = entry.view.mode;
     state.degree = entry.view.degree;
     state.majorFor = Object.assign({}, entry.view.majorFor);
@@ -5902,15 +6025,17 @@
   function rebuildCustom() {
     const plan = editPlan();
     const cohort = cohortOf(plan);
-    plan.start = 0;
+    // a pre-2027 plan keeps the year the student started, and is laid out from it
+    plan.start = cohort === 'pre2027' ? plan.start || state.began : 0;
+    plan.byBook = cohort === 'pre2027';
     plan.pace = 0;
     plan.years = 0;
     plan.need = [];
     plan.loads = {};
     plan.notes = {};
     plan.skip = [];
-    plan.cohort = cohort === startCohort(0) ? '' : cohort;
-    plan.slots = plan.tpl ? restructure(plan.tpl, templateSlots(plan.tpl, false), cohort, 0) : [];
+    plan.cohort = '';
+    plan.slots = plan.tpl ? restructure(plan.tpl, templateSlots(plan.tpl, false), cohort, plan.start, plan.byBook) : [];
     fitToCP(plan);
   }
 
@@ -6013,16 +6138,18 @@
     const plan = { name: $('#cs-name').value.trim().slice(0, 120), code: $('#cs-code').value.trim().slice(0, 16), cp: clampCP(cpRaw), tpl: '', start: 0, pace: 0, cohort: '', years: 0, need: [], loads: {}, notes: {}, skip: [], slots: [] };
     if (start === 'keep' && prev) { plan.tpl = prev.tpl; plan.slots = prev.slots; plan.pace = prev.pace; plan.years = prev.years || 0; plan.need = prev.need || []; plan.loads = prev.loads || {}; plan.notes = prev.notes || {}; plan.skip = prev.skip || []; }
     else if (start === 'template') { plan.tpl = $('#cs-tpl-major').value; plan.slots = templateSlots(plan.tpl, $('#cs-tpl-mine').checked); }
-    const began = +$('#cs-year').value;
-    plan.start = began < START_YEAR ? began : 0;
     const cohort = $('#cs-cohort-pre2027').checked ? 'pre2027' : '2027';
+    const began = +$('#cs-year').value;
+    plan.start = began < START_YEAR ? began : cohort === 'pre2027' ? state.began : 0;
+    // a plan laid out here, not read from a record, has no history to keep in place
+    plan.byBook = !!plan.start && (start !== 'keep' || !prev || !prev.start || !!prev.byBook);
     plan.cohort = cohort === startCohort(plan.start) ? '' : cohort;
     // a 2027 pathway copied in, or a plan kept, moves to the structure chosen
-    const was = start === 'keep' && prev ? cohortOf(prev) : '2027';
+    const was = start === 'keep' && prev ? cohortOf(prev) : start === 'template' && $('#cs-tpl-mine').checked ? guideCohort(plan.tpl) : '2027';
     if (plan.tpl && cohort !== was) {
-      plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start);
+      plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start, plan.byBook);
       plan.need = restructureNeed(plan, cohort);
-    }
+    } else if (plan.start) plan.slots = recoded(plan.slots, cohort, plan.start, plan.byBook ? 0 : firstOpenIdx(plan.start));
     fitToCP(plan);
     noteChange(summerY ? 'added Year ' + summerY + ' Summer' : start === 'keep' ? 'edited your custom plan' : 'started a new custom plan');
     const addSummer = summerY && plan.slots.length < MAX_SLOTS && !plan.slots.some(function (x) { return x.y === summerY && x.s === 'Summer'; });
@@ -6435,8 +6562,6 @@
     while (k < MAX_YEARS * 3 && new Date(start + Math.floor(k / 3), SESSION_BEGINS[PLAN_SESSIONS[k % 3]][0], SESSION_BEGINS[PLAN_SESSIONS[k % 3]][1]) <= now) k++;
     return k;
   }
-  const PHASE_YEAR = {};
-  PHASE_OUT.forEach(function (p) { p[1].forEach(function (s) { PHASE_YEAR[s[0]] = p[0]; }); });
   // the session type a subject runs in, when the 2027 guides offer it in only one
   function offeredIn(code) { return runsIn([code]); }
   // the session type a set of subjects runs in, when every one of them runs only in that one
@@ -7852,6 +7977,7 @@
     else if (t.id === 'pp-inprogress') { ui.progressOpts.inProgressDone = t.checked; showProgress(); }
     else if (t.name === 'cs-start') { setupSync('start'); }
     // the structure follows the year started until the student picks one
+    else if (t.name === 'cs-cohort' && t.value === 'pre2027' && +$('#cs-year').value >= START_YEAR) { ui.cohortPicked = true; $('#cs-year').value = String(state.began); }
     else if (t.id === 'cs-year' && !ui.cohortPicked) { $(+t.value < START_YEAR ? '#cs-cohort-pre2027' : '#cs-cohort-2027').checked = true; }
     else if (t.name === 'cs-cohort') { ui.cohortPicked = true; }
     else if (t.id === 'cs-tpl-deg') { $('#cs-tpl-major').innerHTML = tplMajorOptions(t.value, DEG[t.value].options[0]); setupSync('tpl'); }
@@ -7880,6 +8006,7 @@
     else if (t.id === 'tr-credit') { ui.transfer.credit = t.checked; renderTransfer(); }
     else if (t.id === 'sel-campus') { state.campus = t.value; render(); }
     else if (t.id === 'sel-cohort') setCohort(t.value);
+    else if (t.id === 'sel-began') setBegan(+t.value);
     else if (t.id === 'pre-seq') { ui.preSeq = +t.value; renderDetails(lastCtx); const again = $('#pre-seq'); if (again) again.focus(); }
     else if (t.classList && t.classList.contains('type-sel')) setSlotType(t.dataset.slot, t.value);
     else if (t.classList && t.classList.contains('move-sel')) { if (t.value) quickMove(t.dataset.slot, t.value); }

@@ -2,6 +2,7 @@
 /* End-to-end checks for dist/wslsa-pathway-explorer.html.
 
    node tests/e2e.cjs            # behaviour checks across all 49 pathways
+   node tests/e2e.cjs --part=views  # one part of the checks (the parts are listed in PARTS below)
    node tests/e2e.cjs --pdf      # also renders every pathway to PDF (needs pdfinfo/pdftotext from poppler)
    node tests/e2e.cjs --samples  # also writes the sample PDFs in samples/
    node tests/e2e.cjs --import   # also imports generated results PDFs, one as text and one as a picture
@@ -20,6 +21,43 @@ const APP = 'file://' + path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html');
 const args = new Set(process.argv.slice(2));
 const FIXED = ['2848', '2785', '2843', '2769', '2767', '2766', '2800', '2758', '2537'];
 const TBC_CORE = ['LAWS 3099', 'LAWS 3101', 'LAWS 3102', 'LAWS 3103'];
+
+// The checks are in parts that do not depend on each other. Without --part they all run, side by side, each in its own
+// process and browser, and the results are added up here.
+const PARTS = ['pathways', 'records', 'structure', 'panels', 'planning', 'history', 'views', 'help', 'pace', 'handbook'];
+const onlyPart = (process.argv.slice(2).find(a => /^--part=/.test(a)) || '').slice(7);
+if (!onlyPart) {
+  const { spawn } = require('child_process');
+  const queue = PARTS.slice();
+  const total = { passed: 0, failed: 0, broken: [] };
+  const next = () => {
+    const name = queue.shift();
+    if (!name) return Promise.resolve();
+    const began = Date.now();
+    return new Promise(done => {
+      let text = '';
+      const child = spawn(process.execPath, [__filename, '--part=' + name].concat(process.argv.slice(2)));
+      child.stdout.on('data', d => { text += d; });
+      child.stderr.on('data', d => { text += d; });
+      child.on('close', code => {
+        const m = /(\d+) checks passed, (\d+) failed/.exec(text);
+        if (m) { total.passed += +m[1]; total.failed += +m[2]; }
+        if (!m || (code && !+m[2])) total.broken.push(name);
+        console.log(`[${name}] ${Math.round((Date.now() - began) / 1000)}s\n${text.trim()}\n`);
+        done(next());
+      });
+    });
+  };
+  const workers = Math.max(2, Math.min(PARTS.length, Math.floor(os.cpus().length / 2) + 1));
+  Promise.all(Array.from({ length: workers }, next)).then(() => {
+    if (total.broken.length) console.log('These parts stopped before the end: ' + total.broken.join(', '));
+    console.log(`${total.passed} checks passed, ${total.failed} failed`);
+    process.exit(total.failed || total.broken.length ? 1 : 0);
+  });
+  return;
+}
+if (PARTS.indexOf(onlyPart) < 0) { console.error('No part called ' + onlyPart + '. The parts are ' + PARTS.join(', ')); process.exit(1); }
+const part = name => name === onlyPart;
 
 let failures = 0;
 let passes = 0;
@@ -129,6 +167,41 @@ async function renderPdf(page, key, mode, orient, file) {
       return plain.call(this, selector, options);
     };
   }
+  // helpers shared by the parts below
+  const LAW_ENQUIRY = 'lawenquiry@westernsydney.edu.au';
+  const pageTop = (p, s) => p.evaluate(x => Math.round(document.querySelector(x).getBoundingClientRect().top + window.scrollY), s);
+  const headingSkips = (p, root) => p.evaluate(r => {
+    const out = [];
+    let prev = 0;
+    document.querySelectorAll(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(h => r + ' ' + h).join(',')).forEach(h => {
+      if (!h.getClientRects().length || h.closest('#preview-stage')) return;
+      const level = +h.tagName[1];
+      if (prev && level > prev + 1) out.push(h.tagName + ' ' + h.textContent.trim().slice(0, 40));
+      prev = level;
+    });
+    return out;
+  }, root);
+  const smallTargets = p => p.evaluate(() => {
+    const out = new Set();
+    document.querySelectorAll('#app a[href], #app button, #app select, #app summary, #app label.tick, #app [role="button"], #modal-root a[href], #modal-root button, #modal-root select').forEach(el => {
+      if (!el.getClientRects().length || el.matches('p a, li a, p .hero-link') || el.closest('#preview-stage')) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 24 || r.height < 24) out.add((el.className || el.tagName) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    });
+    return Array.from(out);
+  });
+  const codeSlot = (p, code) => p.evaluate(c => WSLSA.context().slots.find(s => s.code === c).id, code);
+  const firstVisit = async (url, setup, opts) => {
+    const ctx = await browser.newContext(Object.assign({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, opts || {}));
+    const p = await ctx.newPage();
+    p.errors = [];
+    p.on('pageerror', e => p.errors.push(e.message));
+    if (setup) await p.addInitScript(setup);
+    await p.goto(url);
+    return p;
+  };
+
+  if (part('pathways')) {
   const page = await newPage(browser);
   await page.goto(APP);
   await page.evaluate(() => localStorage.clear());
@@ -435,7 +508,6 @@ async function renderPdf(page, key, mode, orient, file) {
   check(docB.includes('LLB Alternate Subjects') && docB.includes('pd-page-break'), 'Mode B should append the LLB Alternate table after a page break');
 
   // ---------------------------------------------------------------- School of Law notice and Law Enquiry contact
-  const LAW_ENQUIRY = 'lawenquiry@westernsydney.edu.au';
   check(await page.$eval('#enquiry-box a[href="mailto:' + LAW_ENQUIRY + '"]', a => a.textContent.trim()) === LAW_ENQUIRY, 'the Law Enquiry box should link the Law Enquiry Team email');
   check(/2026 Handbook/.test(await page.textContent('.hero-note')), 'the first screen should point current students to the 2026 Handbook');
   check(docB.includes(LAW_ENQUIRY), 'the PDF disclaimer should carry the Law Enquiry email');
@@ -449,6 +521,71 @@ async function renderPdf(page, key, mode, orient, file) {
   check(['LAWS 2004', 'LAWS 1009', 'LAWS 2015', 'LAWS 2001', 'LAWS 4004', 'LAWS 4013'].every(c => phased.includes(c)), 'the notice should list all six subjects being phased out');
   check(!!(await page.$('#site-foot a[href="mailto:' + LAW_ENQUIRY + '"]')), 'the footer should link the Law Enquiry Team');
 
+  // ---------------------------------------------------------------- PDFs (optional)
+  if (args.has('--pdf') || args.has('--samples')) {
+    if (!hasPoppler()) {
+      console.log('SKIP PDF checks: pdfinfo/pdftotext not installed');
+    } else {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wslsa-'));
+      const pdfPage = await newPage(browser);
+      await pdfPage.goto(APP);
+      await pdfPage.evaluate(() => document.fonts.ready);
+      const keys = args.has('--pdf') ? info.map(p => p.key) : [];
+      for (const key of keys) {
+        for (const [mode, orient, max] of [['A', 'portrait', 2], ['A', 'landscape', 2], ['B', 'portrait', 3], ['B', 'landscape', 4]]) {
+          const f = path.join(tmp, 'x.pdf');
+          await renderPdf(pdfPage, key, mode, orient, f);
+          const pages = +execSync(`pdfinfo "${f}"`).toString().match(/Pages:\s+(\d+)/)[1];
+          check(pages <= max, `${key} Mode ${mode} ${orient}: ${pages} pages (max ${max})`);
+          const codes = await pdfPage.evaluate(() => Array.from(document.querySelectorAll('#print-root td.pd-code')).map(td => td.textContent.trim()).filter(c => c !== '—'));
+          const p1 = execSync(`pdftotext -f 1 -l 1 "${f}" -`).toString().replace(/\s+/g, ' ');
+          const missing = codes.filter(c => !p1.includes(c));
+          check(missing.length === 0, `${key} Mode ${mode} ${orient}: grid spills off page 1 (${missing.join(', ')})`);
+          if (mode === 'B') {
+            const p2 = execSync(`pdftotext -f 2 -l 2 "${f}" -`).toString();
+            check(p2.includes('LLB Alternate Subjects'), `${key} Mode B ${orient}: LLB Alternate table should start on page 2`);
+          }
+        }
+      }
+      if (args.has('--samples')) {
+        const out = path.join(ROOT, 'samples');
+        fs.mkdirSync(out, { recursive: true });
+        // a realistic plan: Accounting major, Parramatta South, several choices made, first year complete
+        await pdfPage.evaluate(() => {
+          localStorage.clear();
+          WSLSA.select('2788|T046');
+        });
+        await pdfPage.selectOption('#sel-campus', 'PS');
+        await pdfPage.click('#slot-2A3 .inline-opt[data-code="ECON 1011"]');
+        for (const [slot, code] of [['4A3', 'LAWS 4008'], ['4A4', 'LAWS 4018'], ['4S3', 'LAWS 3067'], ['4S4', 'LAWS 3005']]) {
+          await pdfPage.click(`#slot-${slot} [data-action="picker-open"]`);
+          await pdfPage.click(`#pick-results .pick[data-code="${code}"]`);
+        }
+        for (const i of [0, 1]) await pdfPage.locator('#grid .year:first-child [data-action="session-done"]').nth(i).click();
+        const samples = [
+          ['2788|T046', 'A', 'portrait', '2788-T046-accounting-custom-pathway-A4-portrait.pdf'],
+          ['2788|T046', 'B', 'portrait', '2788-T046-accounting-handbook-sheet-A4-portrait.pdf'],
+        ];
+        for (const [key, mode, orient, name] of samples) {
+          await pdfPage.evaluate(([m, o]) => WSLSA.preparePrint({ mode: m, orient: o, ticks: true }), [mode, orient]);
+          await pdfPage.emulateMedia({ media: 'print' });
+          await pdfPage.pdf({ path: path.join(out, name), preferCSSPageSize: true, printBackground: true });
+          await pdfPage.emulateMedia({ media: 'screen' });
+        }
+        await pdfPage.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+        await pdfPage.reload();
+        await renderPdf(pdfPage, '2848|BASE', 'A', 'landscape', path.join(out, '2848-laws-custom-pathway-A4-landscape.pdf'));
+        console.log('Wrote sample PDFs to samples/');
+      }
+      check(pdfPage.errors.length === 0, 'PDF page errors: ' + pdfPage.errors.join('; '));
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  check(page.errors.length === 0, 'console errors: ' + page.errors.join('; '));
+  }
+
+  if (part('records')) {
   // ---------------------------------------------------------------- Summer sessions
   const sp = await newPage(browser);
   await sp.goto(APP);
@@ -729,7 +866,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(pg.items.filter(x => x.kind === 'llb').length === 6 && pg.items.filter(x => x.kind === 'choice').length === 1, `the guide should list six LLB Alternate slots and one Alternate Accounting choice, got ${pg.items.filter(x => !x.code).map(x => x.kind).join(', ')}`);
   check(Array.from(new Set(pg.items.map(term))).join(', ') === '2027 Autumn, 2027 Spring, 2028 Autumn, 2028 Spring', `the guide should suggest Autumn 2027 to Spring 2028, got ${Array.from(new Set(pg.items.map(term))).join(', ')}`);
   const panel = await pr.innerText('#guide');
-  check(/Suggested Remaining Guide/i.test(panel) && /160 CP to place/.test(panel) && /9 Law core subjects/.test(panel) && /6 LLB Alternate slots/.test(panel) && /Already counted, so not listed again: .*LAWS 1009 for LAWS 1010/.test(panel) && /Pre-2027 subject · last offered 2028 · after that, LAWS 2020/.test(panel), `the guide should sum up what is left, got ${panel.replace(/\n+/g, ' | ').slice(0, 300)}`);
+  check(/Suggested Remaining Guide/i.test(panel) && /160 CP to place/.test(panel) && /9 Law core subjects/.test(panel) && /6 LLB Alternate slots/.test(panel) && !/Already counted/.test(panel) && !/LAWS (1010|2018|2019|2020|3099|3100|3101|3102|3103)\b/.test(panel) && /Last offered 2028/.test(panel), `the guide should sum up what is left, got ${panel.replace(/\n+/g, ' | ').slice(0, 300)}`);
   check((await pr.$$('#grid .year')).length === 5 && (await pr.$$('#grid .slot-empty')).length === 4 && /nothing planned yet/.test(await pr.textContent('#next')) && /following the guide/.test(await pr.textContent('.hp-finish')), 'Years 4 and 5 should be shown empty and ready to fill, with the finish following the guide');
   // one subject from the guide into a session of the student's choosing, then the rest in one step
   const firstItem = pg.items[0];
@@ -748,7 +885,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(Array.from(new Set(rest.map(term))).join(', ') === '2027 Autumn, 2027 Spring, 2028 Autumn, 2028 Spring' && rest.every(x => x.s !== 'Summer'), `the rest should run from Autumn 2027 to Spring 2028, got ${Array.from(new Set(rest.map(term))).join(', ')}`);
   const super_ = pre.slots.find(x => x.code === 'LAWS 3067');
   check(super_ && super_.done && term(super_) === '2026 Spring' && /^3S[34]$/.test(super_.o) && super_.kind !== 'LLB Alternate', `LAWS 3067 should fill an Alternate Accounting choice before an LLB Alternate slot, got ${JSON.stringify(super_)}`);
-  check(pre.slots.find(x => x.code === 'LAWS 2015').note === 'Pre-2027 subject' && /Pre-2027 subject/.test(pre.slots.find(x => x.code === 'LAWS 4004').note) && !pre.slots.find(x => x.code === 'LAWS 3018').note && !pre.slots.some(x => ['LAWS 2020', 'LAWS 3100', 'LAWS 3103'].indexOf(x.code) >= 0), 'a pre-2027 subject placed from the guide should keep its own code and say so');
+  check(pre.slots.find(x => x.code === 'LAWS 2015').note === 'Last offered 2028' && /Last offered 2029/.test(pre.slots.find(x => x.code === 'LAWS 4004').note) && !pre.slots.find(x => x.code === 'LAWS 3018').note && !pre.slots.some(x => ['LAWS 2020', 'LAWS 3100', 'LAWS 3103'].indexOf(x.code) >= 0), 'a pre-2027 subject placed from the guide should keep its own code and say so');
   check(['LAWS 1009', 'ECON 2002', 'ACCT 3001', 'LAWS 2008'].every(c => { const x = pre.slots.find(y => y.code === c); return x && x.done; }) && term(pre.slots.find(x => x.code === 'ACCT 3001')) === '2026 Spring', 'history should keep its sessions, with subjects in progress enrolled');
   // a returning student opens the page with that plan saved
   await pr.reload();
@@ -830,7 +967,9 @@ async function renderPdf(page, key, mode, orient, file) {
   check(pr.errors.length === 0, 'pre-2027 import console errors: ' + pr.errors.join('; '));
   await pr.close();
   }
+  }
 
+  if (part('structure')) {
   // ---------------------------------------------------------------- every pathway in the pre-2027 structure, edited in place
   {
   const ed = await newPage(browser, { viewport: { width: 1440, height: 1100 } });
@@ -844,12 +983,18 @@ async function renderPdf(page, key, mode, orient, file) {
   const view = await ed.evaluate(() => {
     const c = WSLSA.context();
     const law = c.slots.filter(s => !s.pending && /^LAWS /.test(s.code) && (s.kind === 'fixed'));
-    return { custom: c.custom, codes: c.slots.filter(s => !s.pending).map(s => s.code), lawCP: law.reduce((a, s) => a + s.cp, 0), llb: c.slots.filter(s => s.kind === 'llb').reduce((a, s) => a + s.cp, 0), notes: Array.from(document.querySelectorAll('#grid .flag-legacy')).map(f => f.textContent), stand: Array.from(document.querySelectorAll('#grid .flag-legacy')).filter(f => /^In place of LAWS (2019|3099|3102)$/.test(f.textContent)).length, badge: !!document.querySelector('.pbadge-pre') };
+    return { custom: c.custom, codes: c.slots.filter(s => !s.pending).map(s => s.code), lawCP: law.reduce((a, s) => a + s.cp, 0), llb: c.slots.filter(s => s.kind === 'llb').reduce((a, s) => a + s.cp, 0), notes: Array.from(document.querySelectorAll('#grid .flag-legacy')).map(f => f.textContent), text: document.getElementById('grid').textContent, years: Array.from(document.querySelectorAll('#grid .year h2')).map(h => h.textContent), began: (document.getElementById('sel-began') || {}).value, at: c.slots.filter(s => /^LAWS (1009|2004|2015|2001|4004|4013)$/.test(s.code || '')).map(s => s.code.slice(5) + '@' + s.year + s.session[0]).sort().join(' '), badge: !!document.querySelector('.pbadge-pre') };
   });
-  // every session of a pathway is in 2027 or later, so each subject shows the code a student enrols in, and says what it replaces
-  check(!view.custom && ['LAWS 1009', 'LAWS 2004', 'LAWS 2001', 'LAWS 2019', 'LAWS 3099', 'LAWS 3102'].every(c => view.codes.indexOf(c) < 0) && ['LAWS 1010', 'LAWS 2018', 'LAWS 3101', 'LAWS 2020', 'LAWS 3100', 'LAWS 3103'].every(c => view.codes.indexOf(c) >= 0) && view.stand === 3, `the pre-2027 view should show the 2027 codes to enrol in and none of the 2027-only cores, got ${view.codes.join(' ')}`);
+  // the degree as it was before 2027: the pre-2027 law subjects, in the sessions the University had them, and nothing from 2027
+  check(!view.custom && ['LAWS 1009', 'LAWS 2004', 'LAWS 2001', 'LAWS 2015', 'LAWS 4004', 'LAWS 4013', 'ECON 2002'].every(c => view.codes.indexOf(c) >= 0) && !/LAWS (1010|2018|2019|2020|3099|3100|3101|3102|3103)\b|FINC 2003/.test(view.text), `the pre-2027 view should show the pre-2027 subjects and no 2027 one, got ${view.codes.join(' ')}`);
+  check(view.at === '1009@1S 2001@2S 2004@1A 2015@3A 4004@5A 4013@5S' && view.began === '2025' && /2025/.test(view.years[0]) && /2029/.test(view.years[4]), `the pre-2027 law subjects should sit where the University had them, from 2025, got ${view.at} from ${view.began}, ${view.years.join(' ')}`);
   check(view.lawCP === 160 && view.llb === 80 && view.badge, `the pre-2027 view should have 160 CP of Law core and 80 CP of LLB Alternates, got ${view.lawCP} and ${view.llb}`);
-  check(['LAWS 1009', 'LAWS 2004', 'LAWS 2001', 'LAWS 2015', 'LAWS 4004', 'LAWS 4013', 'ECON 2002'].every(c => view.notes.indexOf('Replaces Pre-2027 ' + c) >= 0), `the pre-2027 subjects should say what they stand for, got ${view.notes.join(' | ')}`);
+  check(view.notes.join(' | ') === 'Last offered 2028 | Last offered 2029 | Last offered 2029', `a pre-2027 subject still ahead should say when it was last offered, got ${view.notes.join(' | ')}`);
+  // the year the student started: after a final offering, and only then, the 2027 subject that replaces it
+  await ed.selectOption('#sel-began', '2026');
+  const late = await ed.evaluate(() => ({ codes: WSLSA.context().slots.filter(s => s.year === 5 && !s.pending).map(s => s.code).sort().join(' '), new3: WSLSA.context().slots.some(s => /LAWS (2019|3099|3102)/.test(s.code || '')), notes: Array.from(document.querySelectorAll('#year-5 .flag-legacy')).map(f => f.textContent).join(' | '), link: WSLSA.linkText() }));
+  check(late.codes === 'LAWS 3100 LAWS 3103 LAWS 4014 LAWS 4015' && !late.new3 && late.notes === 'Replaces LAWS 4004 | Replaces LAWS 4013' && /co=p\/st=2026/.test(late.link), `a 2026 start should meet the replacements of LAWS 4004 and LAWS 4013 in 2030, got ${JSON.stringify(late)}`);
+  await ed.selectOption('#sel-began', '2025');
   // an LLB Alternate chosen in the place of a 2027-only core is kept, and the view travels in a link
   const stand = await ed.evaluate(() => WSLSA.context().slots.find(s => s.newCore).id);
   await ed.click(`#slot-${stand} [data-action="picker-open"]`);
@@ -873,15 +1018,15 @@ async function renderPdf(page, key, mode, orient, file) {
   await ed.click('#section-tools [data-action="undo"]');
   check(await ed.evaluate(() => !WSLSA.context().edit && !WSLSA.context().custom && WSLSA.context().slots.some(s => s.code === 'LAWS 4010')), 'Undo should give back the pathway as it was');
   // Change / Replace on a core card: closing the window changes nothing, choosing replaces the subject
-  const crim = await ed.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 2018').id);
+  const crim = await ed.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 2004').id);
   await ed.click(`#slot-${crim} [data-action="change-open"]`);
   check(!!(await ed.$('#pick-q')) && /Change or move this subject/.test(await ed.textContent('#picker-h')), 'Change / Replace should open the subject picker');
   await ed.keyboard.press('Escape');
   check(await ed.evaluate(() => !WSLSA.context().edit), 'closing the picker without a change should leave the pathway as it was');
   await ed.click(`#slot-${crim} [data-action="change-open"]`);
-  await ed.fill('#pick-q', 'LAWS 2004');
-  await ed.click('#pick-results [data-action="cpick"][data-code="LAWS 2004"]');
-  check(await ed.evaluate(() => WSLSA.context().edit === '2785|BASE' && WSLSA.context().slots.some(s => s.code === 'LAWS 2004') && !WSLSA.context().slots.some(s => s.code === 'LAWS 2018')), 'choosing a subject should replace the card in the edited pathway');
+  await ed.fill('#pick-q', 'LAWS 2018');
+  await ed.click('#pick-results [data-action="cpick"][data-code="LAWS 2018"]');
+  check(await ed.evaluate(() => WSLSA.context().edit === '2785|BASE' && WSLSA.context().slots.some(s => s.code === 'LAWS 2018') && !WSLSA.context().slots.some(s => s.code === 'LAWS 2004')), 'choosing a subject should replace the card in the edited pathway');
   // Remove ×, + Add slot with the pathway's kinds, + Add a year, then Reset to Default Sequence keeps ticks
   await ed.click(`#slot-${await ed.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 1003').id)} .tick`);
   const consult = await ed.evaluate(() => WSLSA.context().slots.find(s => s.code === 'ACCT 3011').id);
@@ -894,7 +1039,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ed.click('[data-action="cyear"]');
   check(await ed.evaluate(() => WSLSA.context().slots.filter(s => s.year === 6).length) === 8, '+ Add a year should add Year 6 with open slots');
   await ed.click('[data-action="reset-sequence"]');
-  const reset = await ed.evaluate(() => { const c = WSLSA.context(); return { edit: c.edit, custom: c.custom, done: c.slots.filter(s => s.done).map(s => s.code), years: Math.max.apply(null, c.slots.map(s => s.year)), cohort: document.getElementById('sel-cohort').value, back: c.slots.some(s => s.code === 'ACCT 3011') && c.slots.some(s => s.code === 'LAWS 2018') && !c.slots.some(s => s.code === 'LAWS 2004') }; });
+  const reset = await ed.evaluate(() => { const c = WSLSA.context(); return { edit: c.edit, custom: c.custom, done: c.slots.filter(s => s.done).map(s => s.code), years: Math.max.apply(null, c.slots.map(s => s.year)), cohort: document.getElementById('sel-cohort').value, back: c.slots.some(s => s.code === 'ACCT 3011') && c.slots.some(s => s.code === 'LAWS 2004') && !c.slots.some(s => s.code === 'LAWS 2018') }; });
   check(!reset.edit && !reset.custom && JSON.stringify(reset.done) === JSON.stringify(['LAWS 1003']) && reset.years === 5 && reset.cohort === 'pre2027' && reset.back, `Reset to Default Sequence should put the pathway back, keeping its ticks and structure, got ${JSON.stringify(reset)}`);
   // the 2027 structure again: LAWS 1010 and the 2027 cores come back
   await ed.selectOption('#sel-cohort', '2027');
@@ -997,7 +1142,9 @@ async function renderPdf(page, key, mode, orient, file) {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+  }
 
+  if (part('panels')) {
   // ---------------------------------------------------------------- ticking in place
   {
   const ux = await newPage(browser);
@@ -1209,7 +1356,9 @@ async function renderPdf(page, key, mode, orient, file) {
   check(mo.errors.length === 0, 'animation console errors: ' + mo.errors.join('; '));
   await mo.close();
   }
+  }
 
+  if (part('planning')) {
   // ---------------------------------------------------------------- planning tools: tick sync, hover intent, areas, load, defer, compare, calendar
   {
     const pt = await newPage(browser);
@@ -1391,28 +1540,7 @@ async function renderPdf(page, key, mode, orient, file) {
   }
 
   // ---------------------------------------------------------------- layout, degree map and folding years
-  const pageTop = (p, s) => p.evaluate(x => Math.round(document.querySelector(x).getBoundingClientRect().top + window.scrollY), s);
-  const headingSkips = (p, root) => p.evaluate(r => {
-    const out = [];
-    let prev = 0;
-    document.querySelectorAll(['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(h => r + ' ' + h).join(',')).forEach(h => {
-      if (!h.getClientRects().length || h.closest('#preview-stage')) return;
-      const level = +h.tagName[1];
-      if (prev && level > prev + 1) out.push(h.tagName + ' ' + h.textContent.trim().slice(0, 40));
-      prev = level;
-    });
-    return out;
-  }, root);
   // 24 px is the WCAG 2.2 minimum; links inside a sentence are exempt, and a checkbox's target is its label
-  const smallTargets = p => p.evaluate(() => {
-    const out = new Set();
-    document.querySelectorAll('#app a[href], #app button, #app select, #app summary, #app label.tick, #app [role="button"], #modal-root a[href], #modal-root button, #modal-root select').forEach(el => {
-      if (!el.getClientRects().length || el.matches('p a, li a, p .hero-link') || el.closest('#preview-stage')) return;
-      const r = el.getBoundingClientRect();
-      if (r.width < 24 || r.height < 24) out.add((el.className || el.tagName) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
-    });
-    return Array.from(out);
-  });
   const lay = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   lay.on('dialog', d => d.accept());
   await lay.goto(APP);
@@ -1575,7 +1703,9 @@ async function renderPdf(page, key, mode, orient, file) {
   check(phoneJump.map === 0 && phoneJump.year >= phoneJump.bottom && phoneJump.year < phoneJump.bottom + 40, `a year on the phone map should land under the map stuck to the top, got ${JSON.stringify(phoneJump)}`);
   check(ph.errors.length === 0, 'phone console errors: ' + ph.errors.join('; '));
   await ph.close();
+  }
 
+  if (part('history')) {
   // ---------------------------------------------------------------- undo and redo
   const hi = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   hi.on('dialog', d => d.accept());
@@ -1584,7 +1714,6 @@ async function renderPdf(page, key, mode, orient, file) {
   const hist = () => hi.evaluate(() => WSLSA.history());
   const undoBtn = '#section-tools [data-action="undo"]';
   const redoBtn = '#section-tools [data-action="redo"]';
-  const codeSlot = (p, code) => p.evaluate(c => WSLSA.context().slots.find(s => s.code === c).id, code);
   const slotDone = id => hi.evaluate(i => WSLSA.context().byId[i].done, id);
   check(await hi.isDisabled(undoBtn) && await hi.isDisabled(redoBtn), 'Undo and Redo should start disabled');
   await hi.click('[data-action="load"][data-load="PT"]');
@@ -1852,7 +1981,9 @@ async function renderPdf(page, key, mode, orient, file) {
   await swOpen.close();
   check(sw.errors.length === 0, 'swap console errors: ' + sw.errors.join('; '));
   await sw.close();
+  }
 
+  if (part('views')) {
   // ---------------------------------------------------------------- grid view and quick filter
   const fi = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   await fi.goto(APP);
@@ -2084,15 +2215,6 @@ async function renderPdf(page, key, mode, orient, file) {
   await mastRows.close();
 
   // ---------------------------------------------------------------- the guided tour is only ever offered to a first-time visitor
-  const firstVisit = async (url, setup, opts) => {
-    const ctx = await browser.newContext(Object.assign({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, opts || {}));
-    const p = await ctx.newPage();
-    p.errors = [];
-    p.on('pageerror', e => p.errors.push(e.message));
-    if (setup) await p.addInitScript(setup);
-    await p.goto(url);
-    return p;
-  };
   const promptShows = async p => { await p.waitForTimeout(900); return p.isVisible('#tour-prompt'); };
   const t1 = await firstVisit(APP);
   check(await promptShows(t1), 'a first-time visitor should be offered the tour');
@@ -2181,7 +2303,9 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await t7.isHidden('#tour'), 'the phone tour should finish');
   check(t6.errors.length === 0 && t7.errors.length === 0, 'tour console errors: ' + t6.errors.concat(t7.errors).join('; '));
   for (const p of [t1, t2, t3, t4, t5, t6, t7]) await p.context().close();
+  }
 
+  if (part('help')) {
   // ---------------------------------------------------------------- Law Enquiry box
   const en = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   await en.goto(APP);
@@ -2495,7 +2619,9 @@ async function renderPdf(page, key, mode, orient, file) {
   await calmPhone.close();
   check(calm.errors.length === 0, 'first screen console errors: ' + calm.errors.join('; '));
   await calm.close();
+  }
 
+  if (part('pace')) {
   // ---------------------------------------------------------------- Re-Pace: switching load mid-degree
   const rp = await newPage(browser, { viewport: { width: 1440, height: 900 } });
   await rp.goto(APP);
@@ -2754,68 +2880,9 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await tr.evaluate(() => WSLSA.context().slots.filter(s => s.done).map(s => s.code)).then(d => d.length > 0 && d.every(x => majorFrom.indexOf(x) >= 0)), 'changing major should keep the subjects both majors share ticked');
   check(tr.errors.length === 0, 'transfer console errors: ' + tr.errors.join('; '));
   await tr.close();
-
-  // ---------------------------------------------------------------- PDFs (optional)
-  if (args.has('--pdf') || args.has('--samples')) {
-    if (!hasPoppler()) {
-      console.log('SKIP PDF checks: pdfinfo/pdftotext not installed');
-    } else {
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wslsa-'));
-      const pdfPage = await newPage(browser);
-      await pdfPage.goto(APP);
-      await pdfPage.evaluate(() => document.fonts.ready);
-      const keys = args.has('--pdf') ? info.map(p => p.key) : [];
-      for (const key of keys) {
-        for (const [mode, orient, max] of [['A', 'portrait', 2], ['A', 'landscape', 2], ['B', 'portrait', 3], ['B', 'landscape', 4]]) {
-          const f = path.join(tmp, 'x.pdf');
-          await renderPdf(pdfPage, key, mode, orient, f);
-          const pages = +execSync(`pdfinfo "${f}"`).toString().match(/Pages:\s+(\d+)/)[1];
-          check(pages <= max, `${key} Mode ${mode} ${orient}: ${pages} pages (max ${max})`);
-          const codes = await pdfPage.evaluate(() => Array.from(document.querySelectorAll('#print-root td.pd-code')).map(td => td.textContent.trim()).filter(c => c !== '—'));
-          const p1 = execSync(`pdftotext -f 1 -l 1 "${f}" -`).toString().replace(/\s+/g, ' ');
-          const missing = codes.filter(c => !p1.includes(c));
-          check(missing.length === 0, `${key} Mode ${mode} ${orient}: grid spills off page 1 (${missing.join(', ')})`);
-          if (mode === 'B') {
-            const p2 = execSync(`pdftotext -f 2 -l 2 "${f}" -`).toString();
-            check(p2.includes('LLB Alternate Subjects'), `${key} Mode B ${orient}: LLB Alternate table should start on page 2`);
-          }
-        }
-      }
-      if (args.has('--samples')) {
-        const out = path.join(ROOT, 'samples');
-        fs.mkdirSync(out, { recursive: true });
-        // a realistic plan: Accounting major, Parramatta South, several choices made, first year complete
-        await pdfPage.evaluate(() => {
-          localStorage.clear();
-          WSLSA.select('2788|T046');
-        });
-        await pdfPage.selectOption('#sel-campus', 'PS');
-        await pdfPage.click('#slot-2A3 .inline-opt[data-code="ECON 1011"]');
-        for (const [slot, code] of [['4A3', 'LAWS 4008'], ['4A4', 'LAWS 4018'], ['4S3', 'LAWS 3067'], ['4S4', 'LAWS 3005']]) {
-          await pdfPage.click(`#slot-${slot} [data-action="picker-open"]`);
-          await pdfPage.click(`#pick-results .pick[data-code="${code}"]`);
-        }
-        for (const i of [0, 1]) await pdfPage.locator('#grid .year:first-child [data-action="session-done"]').nth(i).click();
-        const samples = [
-          ['2788|T046', 'A', 'portrait', '2788-T046-accounting-custom-pathway-A4-portrait.pdf'],
-          ['2788|T046', 'B', 'portrait', '2788-T046-accounting-handbook-sheet-A4-portrait.pdf'],
-        ];
-        for (const [key, mode, orient, name] of samples) {
-          await pdfPage.evaluate(([m, o]) => WSLSA.preparePrint({ mode: m, orient: o, ticks: true }), [mode, orient]);
-          await pdfPage.emulateMedia({ media: 'print' });
-          await pdfPage.pdf({ path: path.join(out, name), preferCSSPageSize: true, printBackground: true });
-          await pdfPage.emulateMedia({ media: 'screen' });
-        }
-        await pdfPage.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
-        await pdfPage.reload();
-        await renderPdf(pdfPage, '2848|BASE', 'A', 'landscape', path.join(out, '2848-laws-custom-pathway-A4-landscape.pdf'));
-        console.log('Wrote sample PDFs to samples/');
-      }
-      check(pdfPage.errors.length === 0, 'PDF page errors: ' + pdfPage.errors.join('; '));
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
   }
 
+  if (part('handbook')) {
   // ---------------------------------------------------------------- Handbook switch both ways, codes by year, loads, pools, filters
   {
   const hb = await newPage(browser, { viewport: { width: 1440, height: 1000 } });
@@ -3088,10 +3155,10 @@ async function renderPdf(page, key, mode, orient, file) {
   check(imp.cohort === 'pre2027' && imp.done === 250 && imp.slots === 25 && imp.last === 3 && imp.years === 5 && imp.emptyAhead, `the import should hold 250 CP of history and leave 2027 and 2028 empty, got ${JSON.stringify(imp)}`);
   check(imp.cp === 150 && JSON.stringify(imp.law) === JSON.stringify(['LAWS 2015', 'LAWS 3018', 'LAWS 3045', 'LAWS 3081', 'LAWS 3082', 'LAWS 4004', 'LAWS 4013', 'LAWS 4014', 'LAWS 4015']) && imp.llb === 6 && imp.other.length === 0, `the guide should hold nine Law cores and six LLB Alternates, 150 CP, got ${JSON.stringify(imp)}`);
   check(['LAWS 1010', 'LAWS 2018', 'FINC 2003', 'LAWS 2019', 'LAWS 3099', 'LAWS 3101', 'LAWS 3102', 'LAWS 2020', 'LAWS 3100', 'LAWS 3103'].every(c => imp.codes.indexOf(c) < 0), `no subject already counted should be asked for again, got ${imp.codes.join(' ')}`);
-  check(imp.super === 'pool' && imp.notes.length === 0 && /Pre-2027 subject · last offered 2028 · after that, LAWS 2020/.test(await hb.evaluate(() => document.getElementById('guide').textContent)), `LAWS 3067 should count as an Alternate Accounting subject first, and the pre-2027 subjects should be suggested under their own codes, got ${imp.super} ${imp.notes}`);
+  check(imp.super === 'pool' && imp.notes.length === 0 && /Last offered 2028/.test(await hb.evaluate(() => document.getElementById('guide').textContent)), `LAWS 3067 should count as an Alternate Accounting subject first, and the pre-2027 subjects should be suggested under their own codes, got ${imp.super} ${imp.notes}`);
   // history shows its pre-2027 codes with no 2027 offering warnings
   const past = await hb.evaluate(() => { const c = WSLSA.context(); const s = c.slots.find(x => x.code === 'LAWS 1009'); const el = document.getElementById('slot-' + s.id); return { flags: Array.from(el.querySelectorAll('.flag')).map(f => f.textContent), pills: el.querySelector('.pills').textContent, risks: c.risks.notOffered.length + c.risks.tbc.length }; });
-  check(past.flags.indexOf('Counts for LAWS 1010') >= 0 && past.pills === '' && past.risks === 0, `a completed pre-2027 subject should say what it counts for and carry no offering warnings, got ${JSON.stringify(past)}`);
+  check(past.flags.join() === '✓ Completed' && past.pills === '' && past.risks === 0, `a completed pre-2027 subject should count as itself on the pre-2027 structure and carry no offering warnings, got ${JSON.stringify(past)}`);
   // empty sessions stay in every view
   for (const view of ['remaining', 'action']) {
     await hb.click(`.view-modes [data-view="${view}"]`);
@@ -3178,9 +3245,9 @@ async function renderPdf(page, key, mode, orient, file) {
   await hb.evaluate(() => { const d = document.querySelectorAll('#guide .guide-sess'); d.forEach(x => { x.open = true; }); });
   // LAWS 2015 was added to 2027 above: it keeps its pre-2027 code while it is offered (to 2028), and is LAWS 2020 after
   const ethId = () => hb.evaluate(() => { const x = WSLSA.context().slots.find(y => y.code === 'LAWS 2020' || y.code === 'LAWS 2015'); return x ? x.id + ':' + x.code + ':' + x.year : ''; });
-  check(/:LAWS 2015:4$/.test(await ethId()) && /Pre-2027 subject/.test(await hb.textContent('#slot-' + (await ethId()).split(':')[0])), `a pre-2027 subject placed in 2027 should keep its code while it is offered, got ${await ethId()}`);
+  check(/:LAWS 2015:4$/.test(await ethId()) && /Last offered 2028/.test(await hb.textContent('#slot-' + (await ethId()).split(':')[0])), `a pre-2027 subject placed in 2027 should keep its code while it is offered, got ${await ethId()}`);
   await hb.selectOption(`#slot-${(await ethId()).split(':')[0]} .move-sel`, '6|Autumn');
-  check(/:LAWS 2020:6$/.test(await ethId()) && /Replaces Pre-2027 LAWS 2015/.test(await hb.textContent('#slot-' + (await ethId()).split(':')[0])), `moved past its final offering it should be the 2027 subject that replaces it, got ${await ethId()}`);
+  check(/:LAWS 2020:6$/.test(await ethId()) && /Replaces LAWS 2015/.test(await hb.textContent('#slot-' + (await ethId()).split(':')[0])), `moved past its final offering it should be the 2027 subject that replaces it, got ${await ethId()}`);
   await hb.selectOption(`#slot-${(await ethId()).split(':')[0]} .move-sel`, '5|Spring');
   check(/:LAWS 2015:5$/.test(await ethId()) && await hb.evaluate(() => !WSLSA.context().risks.dupes.length), `and the pre-2027 subject again in 2028, never both, got ${await ethId()}`);
   // paper: what is unplaced has its own box, and a year with nothing in it takes no room
@@ -3195,8 +3262,8 @@ async function renderPdf(page, key, mode, orient, file) {
   check(hb.errors.length === 0, 'Handbook checks console errors: ' + hb.errors.join('; '));
   await hb.close();
   }
+  }
 
-  check(page.errors.length === 0, 'console errors: ' + page.errors.join('; '));
   await browser.close();
   if (reloadsLost) console.log(`\nThe test browser lost saved data on ${reloadsLost} reload(s), and it was put back each time.`);
   console.log(`\n${passes} checks passed, ${failures} failed`);
