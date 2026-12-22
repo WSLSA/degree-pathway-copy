@@ -64,8 +64,14 @@ jobs:
   browsers:
     # what a student does most, in Safari's engine (iPhone, iPad, Mac) and in Firefox, on a laptop and a phone
     runs-on: ubuntu-24.04
-    # installing a browser's system libraries can take a long time when the package servers are slow
-    timeout-minutes: 35
+    timeout-minutes: 15
+    # The browsers and their system libraries come ready in this image, as installing them on the runner could hang for
+    # over half an hour when the package servers were slow. Its version has to match playwright in package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
+      options: --ipc=host
+    env:
+      HOME: /root # Firefox only starts when its home folder belongs to the user running it
     strategy:
       fail-fast: false
       matrix:
@@ -73,21 +79,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Cache the test browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ matrix.engine }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-
-      - name: Install Playwright
-        run: |
-          npm ci
-          npx playwright install --with-deps ${{ matrix.engine }}
+      - name: Install the test library
+        run: npm ci
 
       - name: Walk through the explorer in ${{ matrix.engine }}
         run: node tests/browsers.cjs ${{ matrix.engine }}
