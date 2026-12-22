@@ -3024,6 +3024,7 @@ async function renderPdf(page, key, mode, orient, file) {
     };
   });
   check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/students/dates"]', l => l.target === '_blank' && /Semester and session dates/.test(l.textContent)), 'More should link to the university\'s semester and session dates');
+  check(await hb.$eval('#top-more-menu a[href="https://www.westernsydney.edu.au/future/study/application-pathways/the-college/modular-learning/coaches-and-advisors"]', l => l.target === '_blank' && /^Success Coaches/.test(l.textContent)), 'More should link to the Success Coaches');
   // a slot added as any WSU subject is set right as an LLB Alternate on the card itself, with no need to remove it
   await hb.click('#year-1 .session[data-s="Autumn"] .add-menu [data-action="cadd"]:not([data-o])');
   const wrong = await hb.evaluate(() => { const c = WSLSA.context(); return c.slots[c.slots.length - 1].id; });
