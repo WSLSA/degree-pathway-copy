@@ -13,11 +13,25 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const http = require('http');
 const { execSync } = require('child_process');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
-const APP = 'file://' + path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html');
+const BUILD = path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html');
+// The page is opened over http from this computer, as a student opens it from the site. Opened as a file, the browser
+// can give every reload a new process, and on a busy runner that one now and then read what had been saved a moment out of
+// date, so checks that reload the page failed although the page had saved everything.
+let APP = '';
+function serve() {
+  const page = fs.readFileSync(BUILD);
+  const server = http.createServer((req, res) => {
+    const known = req.url.split(/[?#]/)[0] === '/';
+    res.writeHead(known ? 200 : 204, known ? { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } : {});
+    res.end(known ? page : undefined);
+  });
+  return new Promise((done, fail) => { server.on('error', fail); server.listen(0, '127.0.0.1', () => done('http://127.0.0.1:' + server.address().port + '/')); });
+}
 const args = new Set(process.argv.slice(2));
 const FIXED = ['2848', '2785', '2843', '2769', '2767', '2766', '2800', '2758', '2537'];
 const TBC_CORE = ['LAWS 3099', 'LAWS 3101', 'LAWS 3102', 'LAWS 3103'];
@@ -89,6 +103,7 @@ async function renderPdf(page, key, mode, orient, file) {
 }
 
 (async () => {
+  APP = await serve();
   const browser = await chromium.launch();
   // a student reaches a control by opening the page it is on, and then its menu or its subject's tools, so the checks do
   // too: this opens whatever holds the control, and says where the pointer has to be for one that waits for it
@@ -208,6 +223,14 @@ async function renderPdf(page, key, mode, orient, file) {
   };
 
   if (part('pathways')) {
+  // the explorer is also a single file that can be saved, emailed and opened with no site behind it
+  const alone = await newPage(browser);
+  await alone.goto('file://' + BUILD);
+  await alone.waitForFunction(() => !!window.WSLSA);
+  await alone.evaluate(() => WSLSA.select('2785|BASE'));
+  await alone.click('#grid .subj .tick');
+  check(await alone.evaluate(() => WSLSA.context().doneCP === 10 && document.querySelectorAll('#grid .subj').length === 40 && /"done"/.test(localStorage.getItem('wslsa-2027-pathway-explorer:v1'))) && alone.errors.length === 0, 'opened as a file on its own, the explorer should draw a plan, tick a subject and save it: ' + alone.errors.join('; '));
+  await alone.close();
   const page = await newPage(browser);
   await page.goto(APP);
   await page.evaluate(() => localStorage.clear());
