@@ -193,6 +193,8 @@ def main():
                 err(f"prerequisites: {code} has {key} without its wording, or the other way round")
             if set(re.findall(r"[A-Z]{4} \d{4}", entry.get(key + "Text", ""))) != {c for g in entry.get(key, []) for c in g}:
                 err(f"prerequisites: the {key} groups of {code} do not match their wording")
+        if set(entry.get("waiver", [])) - {c for g in entry.get("before", []) for c in g}:
+            err(f"prerequisites: {code} has a waiver for a subject that is not one of its prerequisites")
     # every Law subject a degree lists, core or alternate, has its rules here, under its own code or its equivalent
     twins = dict(prereqs["equivalent"], **{b: a for a, b in prereqs["equivalent"].items()})
     for g in d["degrees"]:

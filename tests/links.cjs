@@ -1,11 +1,11 @@
-/* Every outside address the explorer links to (the Handbook pages, the University's dates, WSLSA) should still open.
+/* Every outside address the explorer links to (the Handbook pages, the University's dates, WesternNow, WSLSA) should still open.
    A site that turns automated checks away (403, 429) is reported but does not fail the check, as it may well work
    for a person.   node tests/links.cjs */
 const fs = require('fs');
 const path = require('path');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'dist', 'wslsa-pathway-explorer.html'), 'utf8');
-const urls = Array.from(new Set((html.match(/https:\/\/[a-z0-9.-]+\.(?:edu\.au|com\.au|gov\.au)[^"'\s<>\\)]*/gi) || [])
+const urls = Array.from(new Set((html.match(/https:\/\/[a-z0-9.-]+\.(?:edu\.au|com\.au|gov\.au|service-now\.com)[^"'\s<>\\)]*/gi) || [])
   .map(u => u.replace(/[.,;]+$/, '')))).sort();
 
 (async () => {

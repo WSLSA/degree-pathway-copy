@@ -147,6 +147,18 @@ async function renderPdf(page, key, mode, orient, file) {
       await plainClick.call(this, '#rp-apply');
     }
   };
+  // The web fonts arrive just after the page and change its sizes once, so a check waits for them as a reader would. If
+  // they never come the page stays in its stand-in font, and the checks go on after a moment.
+  const settle = page => page.evaluate(() => {
+    void document.body.offsetWidth;
+    return Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]).then(() => 0);
+  }).catch(() => {});
+  const plainGoto = pageProto.goto;
+  pageProto.goto = async function (url, options) {
+    const r = await plainGoto.call(this, url, options);
+    if (!options || !options.waitUntil) await settle(this);
+    return r;
+  };
   // a student reaches a select by focusing it, which is when a card's Move to list is filled in
   const plainSelect = pageProto.selectOption;
   pageProto.selectOption = async function (selector, values, options) {
@@ -162,7 +174,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const STORE = 'wslsa-2027-pathway-explorer:v1';
   const plainReload = pageProto.reload;
   let reloadsLost = 0;
-  const ready = page => page.waitForFunction(() => !!window.WSLSA && !!document.querySelector('#dock-degree select') && document.readyState === 'complete').catch(() => {});
+  const ready = page => page.waitForFunction(() => !!window.WSLSA && !!document.querySelector('#dock-degree select') && document.readyState === 'complete').catch(() => {}).then(() => settle(page));
   pageProto.reload = async function (options) {
     await this.waitForTimeout(150);
     const before = await this.evaluate(k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, STORE).catch(() => null);
@@ -314,6 +326,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await page.click('#custom-form button[type=submit]');
   const el = await page.evaluate(() => { const s = WSLSA.context().byId['1A4']; return [s.code, s.custom]; });
   check(el[0] === 'TEST 1001' && el[1] === true, 'custom elective should be stored and upper-cased');
+  check(/^TEST 1001 Unlisted Subject set for Year 1 Autumn\.$/.test(await page.textContent('#toast')), `a subject typed in should be confirmed like one chosen from the list, got ${await page.textContent('#toast')}`);
   // a workbook subject from another degree typed by hand resolves to the real subject, not a custom one
   await page.click('#slot-1A4 [data-action="picker-open"]');
   await page.fill('#cu-code', 'humn1052');
@@ -371,6 +384,19 @@ async function renderPdf(page, key, mode, orient, file) {
   await p2.goto(url);
   const restored = await p2.evaluate(() => { const c = WSLSA.context(); return [c.key, c.byId['2S2'].code, c.byId['3A2'].code, c.byId['1A4'].code]; });
   check(JSON.stringify(restored) === JSON.stringify(['2848|BASE', 'LAWS 3067', 'LAWS 4008', 'HUMN 1052']), `plan link should restore choices, got ${restored}`);
+  // a link in a sentence can bring its full stop or bracket along, and one read from a PDF has a question mark before its code
+  for (const odd of [url + '.', url + ')', url.replace('#', '?#')]) {
+    await p2.goto('about:blank');
+    await p2.goto(odd);
+    const [again, address] = await p2.evaluate(() => { const c = WSLSA.context(); return [[c.key, c.byId['2S2'].code, c.byId['3A2'].code, c.byId['1A4'].code], location.href]; });
+    check(JSON.stringify(again) === JSON.stringify(restored) && address === APP, `a plan link ending in ${JSON.stringify(odd.slice(-3))} should still open and leave a clean address, got ${again} at ${address.slice(-40)}`);
+  }
+  // a copy of the page opened as a file links to the site, as its own address is a folder on one computer
+  const asFile = await fresh.newPage();
+  await asFile.goto(require('url').pathToFileURL(BUILD).href);
+  const fromFile = await asFile.evaluate(() => { document.querySelector('meta[property="og:url"]').content = 'https://example.org/explorer/'; return WSLSA.planUrl(); });
+  await asFile.close();
+  check(/^https:\/\/example\.org\/explorer\/#[\w-]{14,}$/.test(fromFile), `a page opened as a file should share the address of the site, got ${fromFile}`);
   await p2.goto(APP + '#plan=not-valid-base64!!');
   check(await p2.evaluate(() => !!WSLSA.context().key), 'a malformed plan link should fall back gracefully');
   await fresh.close();
@@ -527,7 +553,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await page.click('#slot-3S1 .tick');
   check(await page.evaluate(() => WSLSA.context().doneCP) === before, 'unticking should remove the CP again');
   const planDoc = await page.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A', orient: 'portrait' }));
-  check(/pd-plan">[^<]*#[A-Za-z0-9_-]{14,}</.test(planDoc) && /Est\. 1996/.test(planDoc), 'PDF masthead should carry the plan link and Est. 1996 line');
+  check(/pd-plan" href="([^"?]*)\?(#[A-Za-z0-9_-]{14,})">\1\2</.test(planDoc) && /Est\. 1996/.test(planDoc), 'PDF masthead should carry the plan link and Est. 1996 line');
 
   // ---------------------------------------------------------------- export modal and print document
   await page.click('[data-action="export-open"]');
@@ -1067,6 +1093,16 @@ async function renderPdf(page, key, mode, orient, file) {
   check(!!(await ed.$('#pick-q')) && /Change or move this subject/.test(await ed.textContent('#picker-h')), 'Change / Replace should open the subject picker');
   await ed.keyboard.press('Escape');
   check(await ed.evaluate(() => !WSLSA.context().edit), 'closing the picker without a change should leave the pathway as it was');
+  // the subject already there, chosen again from the list or typed in, leaves the pathway as it was too, and says so
+  await ed.click(`#slot-${crim} [data-action="change-open"]`);
+  await ed.fill('#pick-q', 'LAWS 2004');
+  await ed.click('#pick-results [data-action="cpick"][data-code="LAWS 2004"]');
+  check(await ed.evaluate(() => !WSLSA.context().edit && !document.querySelector('.modal')) && /^LAWS 2004 stays in Year \d \w+\.$/.test(await ed.textContent('#toast')), `choosing the subject already there should change nothing, got ${await ed.textContent('#toast')}`);
+  await ed.click(`#slot-${crim} [data-action="change-open"]`);
+  await ed.fill('#cu-code', 'laws2004');
+  await ed.fill('#cu-title', 'Any title');
+  await ed.click('#custom-form button[type=submit]');
+  check(await ed.evaluate(() => !WSLSA.context().edit && !document.querySelector('.modal')), 'typing in the subject already there should change nothing');
   await ed.click(`#slot-${crim} [data-action="change-open"]`);
   await ed.fill('#pick-q', 'LAWS 2018');
   await ed.click('#pick-results [data-action="cpick"][data-code="LAWS 2018"]');
@@ -1154,6 +1190,44 @@ async function renderPdf(page, key, mode, orient, file) {
   await rd.close();
   }
 
+  // ---------------------------------------------------------------- a plan saved from here is no record: its campus letters are not grades, and its link opens it
+  const ow = await newPage(browser);
+  await ow.goto(APP);
+  await ow.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  await ow.$$eval('#grid .tick input', t => { t[0].click(); t[2].click(); });
+  const ownSlots = () => ow.evaluate(() => WSLSA.context().slots.map(s => [s.year, s.session, s.code, s.done].join(' ')).join('|'));
+  const ownWas = await ownSlots();
+  // as the text comes out of the PDF: the address runs over two lines, and a subject's row ends in campus letters and 10
+  const ownText = await ow.evaluate(() => { const u = WSLSA.planUrl(); return ["Western Sydney Law Students' Association · 2027 Degree Plan", 'Bachelor of Business/Bachelor of Laws', 'Your plan: ' + u.slice(0, -9), u.slice(-9), 'Official 2027 WSU Handbook: studenthandbook.westernsydney.edu.au/course/2027/2788', '2027 Autumn', 'LAWS 1003 Fundamentals of Australian Law PS CA PC 10', 'BUSM 1050 People and Organisations CA PC 10'].join('\n'); });
+  // in the PDF the link is one to press, which a browser only makes of an address that differs from the page's own
+  await ow.evaluate(() => WSLSA.preparePrint({ mode: 'A' }));
+  const paper = (await ow.pdf({ preferCSSPageSize: true })).toString('latin1');
+  check(/\/URI \([^)]*\?#[\w-]{14,}\)/.test(paper), `the plan link in the PDF should be one to press, got ${(paper.match(/\/URI \([^)]*\)/g) || []).slice(0, 3)}`);
+  await ow.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+  await ow.click('[data-action="progress-open"]');
+  await ow.click('#progress-paste-box summary');
+  await ow.fill('#progress-text', ownText);
+  await ow.click('[data-action="progress-paste"]');
+  check(/plan saved from the Degree Explorer/.test(await ow.textContent('#progress-status')) && !(await ow.isEnabled('#progress-apply')) && !(await ow.$('#progress-results .import-row')), `a plan saved from here should not be read as results, got ${await ow.textContent('#progress-status')}`);
+  await ow.click('[data-action="own-plan"]');
+  await ow.waitForFunction(() => !document.querySelector('#modal-root .modal'));
+  check(await ownSlots() === ownWas, 'its link should open the same plan again');
+  await ow.click('#section-tools [data-action="undo"]');
+  check(await ow.evaluate(() => WSLSA.context().deg.code) === '2848', 'and Undo should go back to the plan that was open');
+  // nor is a page of the Handbook a record, with neither a grade nor a dated session on it, while a first session's enrolment is
+  for (const [text, ok, name] of [['Program Code: 2848\nRecommended Sequence\nYear 1\nAutumn session\nLAWS 1003 Fundamentals of Australian Law 10\nLAWS 2003 Contracts 10\nCredit Points 40', false, 'a Handbook page'],
+    ['2026 Autumn\nLAWS1003 Fundamentals of Australian Law Enrolled 10\nLAWS2003 Contracts Enrolled 10', true, 'a first enrolment']]) {
+    await ow.click('[data-action="progress-open"]');
+    await ow.click('#progress-paste-box summary');
+    await ow.fill('#progress-text', text);
+    await ow.click('[data-action="progress-paste"]');
+    check(await ow.isEnabled('#progress-apply') === ok, `${name} should ${ok ? '' : 'not '}be read as a record, got ${await ow.textContent('#progress-status')}`);
+    await ow.keyboard.press('Escape');
+    await ow.waitForFunction(() => !document.querySelector('#modal-root .modal'));
+  }
+  check(ow.errors.length === 0, 'own plan console errors: ' + ow.errors.join('; '));
+  await ow.close();
+
   // ---------------------------------------------------------------- import real PDF files (loads the PDF reader and text recogniser from jsDelivr)
   if (args.has('--import')) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wslsa-import-'));
@@ -1184,7 +1258,335 @@ async function renderPdf(page, key, mode, orient, file) {
       check(up.errors.length === 0, `${label} PDF import console errors: ` + up.errors.join('; '));
       await up.close();
     }
+    // the site's own PDF, in both kinds, opens the plan it was made from
+    for (const mode of ['A', 'B']) {
+      const from = await newPage(browser);
+      await from.goto(APP);
+      await from.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
+      await from.$$eval('#grid .tick input', t => { t[1].click(); t[4].click(); });
+      const slots = p => p.evaluate(() => WSLSA.context().slots.map(s => [s.year, s.session, s.code, s.done].join(' ')).join('|'));
+      const was = await slots(from);
+      await from.evaluate(m => WSLSA.preparePrint({ mode: m }), mode);
+      const file = path.join(tmp, `plan-${mode}.pdf`);
+      await from.pdf({ path: file, preferCSSPageSize: true, printBackground: true });
+      await from.close();
+      const to = await newPage(browser);
+      await to.goto(APP);
+      await to.click('[data-action="progress-open"]');
+      await to.setInputFiles('#progress-file', file);
+      await to.waitForSelector('#progress-status.is-ok, #progress-status.is-error', { timeout: 60000 });
+      const open = await to.$('[data-action="own-plan"]');
+      if (open) await open.click();
+      await to.waitForFunction(() => !document.querySelector('#modal-root .modal')).catch(() => {});
+      check(!!open && await slots(to) === was, `a saved plan (mode ${mode}) should open again from its PDF, got "${await to.textContent('#toast')}"`);
+      await to.close();
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // ---------------------------------------------------------------- every year named goes by the plan on the screen
+  const nm = await newPage(browser);
+  await nm.goto(APP);
+  // where each subject stands on the page, and what a piece of text says of it
+  const stands = () => nm.evaluate(() => {
+    const at = {};
+    document.querySelectorAll('#grid .session').forEach(s => s.querySelectorAll('.code-pill').forEach(c => { if (/\d/.test(c.textContent)) at[c.textContent.trim()] = 'Year ' + s.dataset.y + ' ' + s.dataset.s; }));
+    return at;
+  });
+  const misplaced = (text, at) => {
+    const wrong = [];
+    let named = 0;
+    for (const m of text.matchAll(/([A-Z]{4} \d{4})[^;.]{0,90}?(Year \d+ (?:Autumn|Spring|Summer))/g)) {
+      if (!at[m[1]]) continue;
+      named++;
+      if (at[m[1]] !== m[2]) wrong.push(`${m[1]} is in ${at[m[1]]}, not ${m[2]}`);
+    }
+    return { named, wrong };
+  };
+  for (const cohort of ['2027', 'pre2027']) {
+    for (const load of ['FT', 'PT']) {
+      await nm.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+      await nm.selectOption('#sel-cohort', cohort);
+      if (await nm.evaluate(() => WSLSA.state().load) !== load) await nm.click(`[data-action="load"][data-load="${load}"]`);
+      const at = await stands();
+      await nm.click('.page-tab[data-page="checks"]');
+      const checks = misplaced(await nm.evaluate(() => Array.from(document.querySelectorAll('#advisory .ck, #advisory .chipbtn, #advisory li')).map(e => e.textContent.replace(/\s+/g, ' ')).join('. ')), at);
+      await nm.click('.page-tab[data-page="plan"]');
+      const paper = await nm.evaluate(() => {
+        const d = document.createElement('div');
+        d.innerHTML = WSLSA.buildPrintDoc({ mode: 'A', orient: 'portrait' });
+        const placed = {};
+        d.querySelectorAll('.pd-year').forEach(y => y.querySelectorAll('table').forEach(t => t.querySelectorAll('.pd-code').forEach(x => { if (/\d/.test(x.textContent)) placed[x.textContent.trim()] = 'Year ' + y.querySelector('.pd-num').textContent + ' ' + t.textContent.match(/Autumn|Spring|Summer/)[0]; })));
+        return { placed, years: d.querySelectorAll('.pd-year').length, says: /Part-time layout/.test(d.textContent), text: Array.from(d.querySelectorAll('li')).map(e => e.textContent.replace(/\s+/g, ' ')).join('. ') };
+      });
+      const notes = misplaced(paper.text, at);
+      check(checks.wrong.length === 0 && notes.wrong.length === 0 && (cohort === 'pre2027' || (checks.named > 3 && notes.named > 3)), `${cohort} ${load}: the Checks page and the PDF should name the years on the screen, got ${JSON.stringify([checks, notes])}`);
+      const moved = Object.keys(at).filter(x => paper.placed[x] !== at[x]);
+      check(moved.length === 0 && paper.years === (load === 'PT' ? 10 : 5) && paper.says === (load === 'PT'), `${cohort} ${load}: the PDF should print the layout on the screen, got ${JSON.stringify({ moved, years: paper.years, says: paper.says })}`);
+    }
+  }
+  // Change or move, opened in the part-time view of an edited pathway, offers the years on the screen and moves by them
+  await nm.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  await nm.selectOption('#sel-cohort', '2027');
+  if (await nm.evaluate(() => WSLSA.state().load) !== 'FT') await nm.click('[data-action="load"][data-load="FT"]');
+  const nmId = code => nm.evaluate(c => WSLSA.context().slots.find(x => x.code === c).id, code);
+  await nm.selectOption(`#slot-${await nmId('LAWS 2008')} .move-sel`, '4|Spring');
+  await nm.click('[data-action="load"][data-load="PT"]');
+  const openChange = async code => { await nm.$eval(`#slot-${await nmId(code)} [data-action="picker-open"]`, b => b.click()); await nm.waitForSelector('#cp-move'); };
+  const nmDiff = (a, b) => Object.keys(b).filter(x => a[x] !== b[x]).map(x => `${x} ${b[x]}`).sort().join(', ');
+  const wasAt = await stands();
+  await openChange('LAWS 2008');
+  const offered = await nm.evaluate(() => { const m = document.getElementById('cp-move'); const o = Array.from(document.querySelectorAll('#cp-swap option')).find(x => /ACCT 2005/.test(x.textContent)); return { head: document.querySelector('.modal-head p').textContent, now: m.options[m.selectedIndex].textContent, swap: o.parentElement.label, value: o.value, defer: !!document.querySelector('.modal-foot [data-action="defer"]') }; });
+  check(offered.head.indexOf(wasAt['LAWS 2008']) === 0 && offered.now.replace(' ·', '') === wasAt['LAWS 2008'] && offered.swap.replace(' ·', '') === wasAt['ACCT 2005'] && !offered.defer, `the window should name the years on the screen, got ${JSON.stringify([offered, wasAt['LAWS 2008'], wasAt['ACCT 2005']])}`);
+  await nm.selectOption('#cp-move', '9|Spring');
+  check(!(await nm.$('.modal')) && nmDiff(wasAt, await stands()) === 'LAWS 2008 Year 9 Spring' && /LAWS 2008 moved to Year 9 Spring\. Check: .*need it first/.test(await nm.textContent('#toast')), `Move to in the window should move only that subject, got ${nmDiff(wasAt, await stands())} and ${await nm.textContent('#toast')}`);
+  await nm.click('#toast [data-action="undo"]');
+  check(nmDiff(wasAt, await stands()) === '' && await nm.evaluate(() => WSLSA.state().load) === 'PT', 'Undo should go back to the part-time view as it was');
+  await openChange('LAWS 2008');
+  await nm.selectOption('#cp-swap', offered.value);
+  check(nmDiff(wasAt, await stands()) === `ACCT 2005 ${wasAt['LAWS 2008']}, LAWS 2008 ${wasAt['ACCT 2005']}`, `Swap with should exchange the two and nothing else, got ${nmDiff(wasAt, await stands())}`);
+  await nm.click('#toast [data-action="undo"]');
+  const inSess = async () => nm.$eval(`#slot-${await nmId('LAWS 2008')}`, x => Array.from(x.closest('.session').querySelectorAll('.code-pill')).map(y => y.textContent).join(' '));
+  const seq0 = await inSess();
+  await openChange('LAWS 2008');
+  await nm.click('[data-action="creorder"]:not([disabled])');
+  check(await inSess() !== seq0 && nmDiff(wasAt, await stands()) === '', `the order buttons should change the order in that session alone, got ${seq0} and ${await inSess()}`);
+  // a check dismissed for the session a subject is in stays dismissed when the part-time layout becomes the plan
+  await nm.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  if (await nm.evaluate(() => !!WSLSA.context().custom)) await nm.$eval('[data-action="reset-sequence"]', b => b.click());
+  if (await nm.evaluate(() => WSLSA.state().load) !== 'FT') await nm.click('[data-action="load"][data-load="FT"]');
+  await nm.selectOption(`#slot-${await nmId('LAWS 2008')} .move-sel`, '4|Autumn');
+  await nm.click('.page-tab[data-page="checks"]');
+  const offCard = () => nm.evaluateHandle(() => Array.from(document.querySelectorAll('#risk-offered .ck, #advisory .ck')).find(x => x.querySelector('code') && x.querySelector('code').textContent === 'LAWS 2008' && x.querySelector('.ck-x')) || null);
+  const first = (await offCard()).asElement();
+  check(!!first, 'LAWS 2008 in Autumn should be a check');
+  if (first) {
+    await first.$eval('.ck-x', b => b.click());
+    await nm.click('.page-tab[data-page="plan"]');
+    await nm.click('[data-action="load"][data-load="PT"]');
+    await nm.selectOption(`#slot-${await nmId('ECON 1017')} .move-sel`, '9|Autumn');
+    await nm.click('.page-tab[data-page="checks"]');
+    check(!(await offCard()).asElement() && /LAWS 2008/.test(await nm.textContent('#risk-gone')) && await nm.evaluate(() => WSLSA.context().risks.notOffered.some(x => x.code === 'LAWS 2008')), 'a dismissed check should stay dismissed after a part-time move');
+  }
+  check(nm.errors.length === 0, 'the part-time view should work without errors: ' + nm.errors.join('; '));
+  await nm.close();
+
+  // ---------------------------------------------------------------- a pre-2027 subject past its last offering
+  const lo = await newPage(browser);
+  lo.on('dialog', d => d.accept());
+  await lo.goto(APP);
+  const loStart = async (key, cohort, began) => {
+    await lo.evaluate(k => { localStorage.clear(); WSLSA.select(k); }, key);
+    if (await lo.evaluate(() => !!WSLSA.context().custom)) await lo.$eval('[data-action="reset-sequence"]', b => b.click());
+    if (await lo.evaluate(() => WSLSA.state().load) !== 'FT') await lo.click('[data-action="load"][data-load="FT"]');
+    if (cohort) await lo.selectOption('#sel-cohort', cohort);
+    if (began) await lo.selectOption('#sel-began', String(began));
+  };
+  const loCodes = () => lo.evaluate(() => {
+    const out = {};
+    document.querySelectorAll('#grid .session').forEach(s => s.querySelectorAll('.code-pill').forEach(x => { const t = x.textContent.trim(); if (/\d/.test(t)) out[t] = +s.dataset.y; }));
+    return out;
+  });
+  const loId = code => lo.evaluate(x => WSLSA.context().slots.find(s => s.code === x).id, code);
+  // a tick works the plan out afresh without drawing it again: every card must still offer every year
+  await loStart('2788|T046', '2027');
+  await lo.$eval('#year-1 .tick input', b => b.click());
+  const offers = await lo.evaluate(() => { const e = document.querySelector('#year-3 .move-sel'); e.dispatchEvent(new Event('focusin', { bubbles: true })); return Array.from(e.querySelectorAll('optgroup')).map(o => o.label.split(' · ')[0]).join(', '); });
+  check(offers === 'Year 1, Year 2, Year 3, Year 4, Year 5, New year', `after a tick Move to should still list every year, got ${offers}`);
+  await loStart('2788|T046', 'pre2027', 2026);
+  check('LAWS 1009' in await loCodes() && !('LAWS 1010' in await loCodes()), 'a pre-2027 plan should start with LAWS 1009');
+  await lo.selectOption(`#slot-${await loId('LAWS 1009')} .move-sel`, '4|Autumn');
+  let loNow = await loCodes();
+  check(loNow['LAWS 1010'] === 4 && !('LAWS 1009' in loNow) && /LAWS 1009 is last offered in 2027, so it is now LAWS 1010\./.test(await lo.textContent('#toast')), `moving a subject past its last offering should say what replaces it, got ${await lo.textContent('#toast')}`);
+  await lo.selectOption(`#slot-${await loId('LAWS 1010')} .move-sel`, '1|Spring');
+  check('LAWS 1009' in await loCodes() && /LAWS 1010 is now LAWS 1009, which is still offered then\./.test(await lo.textContent('#toast')), `and moving it back should say so too, got ${await lo.textContent('#toast')}`);
+  // Swap and Defer follow the same rule as Move
+  await loStart('2788|T046', 'pre2027', 2026);
+  const loSwap = async (a, year) => {
+    await lo.$eval(`#slot-${await loId(a)} [data-action="picker-open"], #slot-${await loId(a)} [data-action="change-open"]`, b => b.click());
+    await lo.waitForSelector('#cp-swap');
+    const v = await lo.$$eval('#cp-swap option', (l, y) => l.find(o => o.value && o.parentElement.label.startsWith('Year ' + y) && /^Open slot|^LAWS/.test(o.textContent)).value, year);
+    await lo.selectOption('#cp-swap', v);
+  };
+  await loSwap('LAWS 2004', 4);
+  loNow = await loCodes();
+  check(loNow['LAWS 2018'] === 4 && !('LAWS 2004' in loNow) && /LAWS 2004 is last offered in 2027, so it is now LAWS 2018\./.test(await lo.textContent('#toast')), `a swap should follow the same rule, got ${JSON.stringify(loNow)} and ${await lo.textContent('#toast')}`);
+  await loStart('2788|T046', 'pre2027', 2026);
+  const deferFrom = (await loCodes())['LAWS 2015'];
+  await lo.$eval(`#slot-${await loId('LAWS 2015')} [data-action="defer"]`, b => b.click());
+  loNow = await loCodes();
+  const at2015 = loNow['LAWS 2015'] || loNow['LAWS 2020'];
+  check(deferFrom === 3 && at2015 > 0 && (('LAWS 2015' in loNow) ? 2026 + at2015 - 1 <= 2028 : 2026 + at2015 - 1 > 2028), `a deferred subject should go by the code of its new year, got ${JSON.stringify(loNow)}`);
+  // the part-time view of an own copy shows the subject offered in the year it runs into, and moving one changes no other
+  await loStart('2788|T046', 'pre2027', 2026);
+  await lo.selectOption(`#slot-${await loId('LAWS 4014')} .move-sel`, '3|Summer');
+  await lo.click('[data-action="load"][data-load="PT"]');
+  const LAST = { 'LAWS 1009': 2027, 'LAWS 2004': 2027, 'LAWS 2015': 2028, 'LAWS 2001': 2028, 'LAWS 4004': 2029, 'LAWS 4013': 2029 };
+  const ptBefore = await loCodes();
+  const tooLate = Object.keys(ptBefore).filter(x => LAST[x] && 2026 + ptBefore[x] - 1 > LAST[x]);
+  check(tooLate.length === 0 && 'LAWS 3100' in ptBefore && 'LAWS 3103' in ptBefore, `part-time, no subject should be shown after its last offering, got ${JSON.stringify(tooLate.map(x => x + ' Year ' + ptBefore[x]))}`);
+  // ticked there, it is completed under the code that view shows
+  await lo.$eval(`#slot-${await loId('LAWS 3100')} .tick input`, b => b.click());
+  check(await lo.evaluate(() => WSLSA.context().slots.some(s => s.code === 'LAWS 3100' && s.done)), 'a subject ticked in the part-time view should keep the code it is shown with');
+  await lo.$eval(`#slot-${await loId('LAWS 3100')} .tick input`, b => b.click());
+  await lo.selectOption(`#slot-${await loId('ECON 1016')} .move-sel`, '6|Spring');
+  const ptAfter = await loCodes();
+  const other = Object.keys(Object.assign({}, ptBefore, ptAfter)).filter(x => ptBefore[x] !== ptAfter[x]);
+  check(JSON.stringify(other) === '["ECON 1016"]' && ptAfter['ECON 1016'] === 6, `a move in the part-time view should change that subject alone, got ${JSON.stringify(other)}`);
+  // the catalogue can make room for a subject in the part-time view as well
+  await loStart('2788|T046', '2027');
+  await lo.click('[data-action="load"][data-load="PT"]');
+  await lo.click('.page-tab[data-page="subjects"]');
+  await lo.fill('#cat-q', 'LAWS 3001');
+  await lo.click('#cat-results [data-action="assign-open"]');
+  const room = await lo.$eval('.modal [data-action="assign-new"]', b => ({ y: +b.dataset.y, s: b.dataset.s, code: document.querySelector('#assign-h').textContent.replace('Assign ', '') }));
+  await lo.click('.modal [data-action="assign-new"]');
+  await lo.click('.page-tab[data-page="plan"]');
+  loNow = await loCodes();
+  check(loNow[room.code] === room.y, `a new slot made in the part-time view should be in the year it said, got ${JSON.stringify([room, loNow[room.code]])}`);
+  // a slot for a student's own major or minor keeps its name when the pathway becomes their own copy
+  await loStart('2537|BASE', '2027');
+  const labels = () => lo.evaluate(() => { const n = {}; document.querySelectorAll('#grid .subj.is-pending').forEach(x => { const k = x.querySelector('.code-pill').textContent + ' ' + (x.querySelector('.select-btn') || { textContent: '' }).textContent; n[k] = (n[k] || 0) + 1; }); return JSON.stringify(Object.entries(n).sort()); });
+  const named0 = await labels();
+  await lo.selectOption(`#slot-${await loId('LAWS 3102')} .move-sel`, '5|Autumn');
+  check(/MAJOR/.test(named0) && /MINOR/.test(named0) && await labels() === named0, `the open Major and Minor slots should keep their names, got ${named0} and ${await labels()}`);
+  check(lo.errors.length === 0, 'these moves should work without errors: ' + lo.errors.join('; '));
+  await lo.close();
+
+  // ---------------------------------------------------------------- tablets and small phones: no split words, nothing on top of anything
+  const tb = await newPage(browser, { viewport: { width: 820, height: 1180 } });
+  await tb.goto(APP);
+  await tb.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  const splitWords = () => tb.evaluate(() => {
+    const out = [];
+    const g = document.createRange();
+    document.querySelectorAll('#grid .subj-title').forEach(e => {
+      const t = e.firstChild;
+      const re = /[A-Za-z]{4,}/g;
+      let m;
+      while ((m = re.exec(t.nodeValue))) {
+        g.setStart(t, m.index);
+        g.setEnd(t, m.index + m[0].length);
+        const r = Array.from(g.getClientRects());
+        if (r.length > 1 && r[r.length - 1].top - r[0].top > 4) out.push(m[0]);
+      }
+    });
+    return out;
+  });
+  const headGap = () => tb.evaluate(() => {
+    const name = document.querySelector('.topbar .ct-lsa').getBoundingClientRect();
+    const tab = document.querySelector('.page-tab[data-page="plan"]').getBoundingClientRect();
+    const box = document.querySelector('.topbar .crest').getBoundingClientRect();
+    return name.top >= box.bottom || name.width === 0 ? 0 : Math.round(tab.left - name.right);
+  });
+  for (const w of [761, 768, 810, 820, 834, 900, 1000, 1023, 1024, 1042, 1100, 1160, 1161, 1200, 1280]) {
+    await tb.setViewportSize({ width: w, height: 1000 });
+    const split = await splitWords();
+    const gap = await headGap();
+    check(split.length === 0 && gap >= 0, `at ${w}px no title should break inside a word and the name should stay clear of the pages, got ${JSON.stringify([split.slice(0, 5), gap])}`);
+  }
+  for (const w of [320, 360, 390]) {
+    await tb.setViewportSize({ width: w, height: 740 });
+    for (const action of ['picker-open', 'change-open']) {
+      await tb.$eval(`#grid [data-action="${action}"]`, b => b.click());
+      await tb.waitForSelector('.modal .pick');
+      const clash = await tb.evaluate(() => Array.from(document.querySelectorAll('.modal .pick')).filter(x => {
+        const a = x.querySelector('.p-title').getBoundingClientRect();
+        const b = x.querySelector('.p-side').getBoundingClientRect();
+        const k = x.querySelector('.p-code').getBoundingClientRect();
+        const hit = (p, q) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 4 && q.top < p.bottom - 4;
+        return x.scrollWidth > x.clientWidth + 1 || hit(a, b) || hit(k, b) || hit(k, a);
+      }).length);
+      check(clash === 0, `at ${w}px the rows of ${action} should not run into each other, got ${clash}`);
+      await tb.keyboard.press('Escape');
+      await tb.waitForFunction(() => !document.querySelector('#modal-root .modal'));
+    }
+  }
+  // the association's name is either there in full or not at all, and the logo sits on one line with the buttons
+  for (const w of [320, 344, 360, 375, 390, 412, 430, 480]) {
+    await tb.setViewportSize({ width: w, height: 740 });
+    const head = await tb.evaluate(() => {
+      const bar = document.querySelector('.topbar').getBoundingClientRect();
+      const crest = document.querySelector('.topbar .crest');
+      const box = crest.getBoundingClientRect();
+      const texts = Array.from(crest.querySelectorAll('*')).filter(e => !e.children.length && e.textContent.trim()).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.top < box.bottom);
+      return { cut: texts.some(r => r.bottom > box.bottom + 1 || r.right > bar.right + 1), wide: document.documentElement.scrollWidth - innerWidth };
+    });
+    check(!head.cut && head.wide <= 0, `at ${w}px the name in the header should be whole or hidden, got ${JSON.stringify(head)}`);
+  }
+  check(tb.errors.length === 0, 'the layouts should draw without errors: ' + tb.errors.join('; '));
+  await tb.close();
+
+  // ---------------------------------------------------------------- the Change window on a phone: room for the subjects, and the tools one press away
+  const ph = await newPage(browser, { viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  await ph.goto(APP);
+  await ph.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  const phAt = await ph.evaluate(() => { const c = document.querySelector('#year-3 .session[data-s="Spring"] .subj'); c.querySelector('[data-action="change-open"]').click(); return c.id; });
+  await ph.waitForSelector('.modal .pick');
+  const phRoom = () => ph.evaluate(() => { const m = document.querySelector('.modal'); return { list: m.querySelector('.modal-body').clientHeight, all: m.clientHeight, tools: !!document.getElementById('cp-move').offsetParent }; });
+  const phShut = await phRoom();
+  check(phShut.list >= phShut.all * 0.45 && !phShut.tools, `on a phone most of the Change window should be for the subjects, got ${JSON.stringify(phShut)}`);
+  await ph.click('[data-action="pick-tools"]');
+  check((await phRoom()).tools && await ph.getAttribute('[data-action="pick-tools"]', 'aria-expanded') === 'true' && await ph.$eval('#cp-move', s => s.value) === '3|Spring', `the tools should open on request, with the subject's own session chosen, got ${await ph.$eval('#cp-move', s => s.value)}`);
+  await ph.selectOption('#cp-move', '4|Spring');
+  check(!(await ph.$('.modal')) && await ph.evaluate(id => { const c = document.getElementById(id); return !!c && !!c.closest('#year-3'); }, phAt) === false, 'choosing a session there should move the subject and close the window');
+  await ph.keyboard.press('Control+z');
+  // an iPhone zooms the whole page in when the box typed into has text under 16px
+  const phSmall = new Set();
+  const phBoxes = async where => (await ph.evaluate(() => Array.from(document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]), textarea')).filter(e => e.offsetParent && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id || e.className))).forEach(x => phSmall.add(where + ' ' + x));
+  for (const p of ['plan', 'subjects', 'checks', 'degree']) {
+    await ph.$eval(`.page-tab[data-page="${p}"]`, b => b.click());
+    await phBoxes(p);
+  }
+  await ph.$eval('.page-tab[data-page="plan"]', b => b.click());
+  for (const action of ['picker-open', 'change-open', 'session-note', 'progress-open', 'transfer-open', 'custom-open', 'import-open', 'share']) {
+    const there = await ph.evaluate(a => { const l = Array.from(document.querySelectorAll(`[data-action="${a}"]`)); const e = l.find(x => x.offsetParent) || l[0]; if (e) e.click(); return !!e; }, action);
+    check(there, `there should be a button for ${action}`);
+    await phBoxes(action);
+    await ph.keyboard.press('Escape');
+    await ph.keyboard.press('Escape');
+  }
+  check(phSmall.size === 0, 'no box to type into should make an iPhone zoom in: ' + Array.from(phSmall).join('; '));
+  check(ph.errors.length === 0, 'phone console errors: ' + ph.errors.join('; '));
+  await ph.close();
+  // a phone on its side, or a laptop zoomed to 200%: a window scrolls as one, and nothing in a menu is out of reach
+  for (const [w, h] of [[844, 390], [667, 375], [683, 384]]) {
+    const sd = await newPage(browser, { viewport: { width: w, height: h } });
+    await sd.goto(APP);
+    await sd.evaluate(() => WSLSA.select('2788|T046'));
+    await sd.$eval('#grid [data-action="picker-open"]', b => b.click());
+    await sd.waitForSelector('.modal .pick');
+    const room = await sd.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('.modal .pick'));
+      rows[8].scrollIntoView({ block: 'center' });
+      const foot = document.querySelector('.modal-foot').getBoundingClientRect();
+      return { rows: rows.filter(r => { const q = r.getBoundingClientRect(); return q.top >= 0 && q.bottom <= foot.top + 1; }).length, cancel: foot.bottom <= innerHeight };
+    });
+    check(room.rows >= 3 && room.cancel, `at ${w}x${h} the list of subjects should have most of the window, got ${JSON.stringify(room)}`);
+    await sd.keyboard.press('Escape');
+    await sd.$eval('.top-menu-btn', b => b.click());
+    const menu = await sd.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('.top-actions button, .top-actions a')).filter(e => e.getClientRects().length);
+      return items.filter(e => {
+        e.scrollIntoView({ block: 'nearest' });
+        const q = e.getBoundingClientRect();
+        const at = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+        return !at || !e.contains(at);
+      }).map(e => e.textContent.trim());
+    });
+    check(!menu.length, `at ${w}x${h} the whole menu should be within reach, not ${menu.join(', ')}`);
+    await sd.keyboard.press('Escape');
+    const year = await sd.evaluate(() => {
+      const t = Array.from(document.querySelectorAll('#grid .year-do [data-action="pop-toggle"]')).pop();
+      t.scrollIntoView({ block: 'end' });
+      t.click();
+      const m = document.querySelector('#grid .pop-menu:not([hidden])').getBoundingClientRect();
+      const nav = document.getElementById('pages').getBoundingClientRect();
+      return m.top >= 0 && m.bottom <= (nav.top > innerHeight / 2 ? nav.top : innerHeight);
+    });
+    check(year, `at ${w}x${h} a year's menu should come into view whole when it opens`);
+    check(sd.errors.length === 0, `short window console errors: ${sd.errors.join('; ')}`);
+    await sd.close();
   }
   }
 
@@ -1410,7 +1812,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(moved === '1Spring' && /moved to Year 1 Spring/.test(await ux.textContent('#toast')) && !(await ux.$('.drop-badge, .drop-warn, .drop-ok')), `dropping should move the subject and clear the highlights, got ${moved}`);
   check(await ux.evaluate(() => WSLSA.context().edit === '2785|BASE' && WSLSA.state().mode === 'guide'), 'the drop should make the pathway its edited copy, in place');
   await ux.click('[data-action="load"][data-load="PT"]');
-  check((await ux.$$('.subj[draggable="true"]')).length === 0, 'the part-time view should not be draggable');
+  check((await ux.$$('.subj[draggable="true"]')).length === 40, 'every card should be draggable in the part-time view as well');
   await ux.click('[data-action="load"][data-load="FT"]');
 
   // ---------------------------------------------------------------- windows: focus trap, inert page, focus returns, Esc
@@ -1530,6 +1932,193 @@ async function renderPdf(page, key, mode, orient, file) {
   await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && !document.getElementById('year-2').classList.contains('is-folded'));
   check(mo.errors.length === 0, 'animation console errors: ' + mo.errors.join('; '));
   await mo.close();
+  }
+  // ---------------------------------------------------------------- LAWS 3081 beside LAWS 2008, with a Rule Waiver
+  {
+  const rw = await newPage(browser);
+  await rw.goto(APP);
+  await rw.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  const idOf = code => rw.evaluate(c => WSLSA.context().slots.find(s => s.code === c).id, code);
+  const chainOn = async code => { await rw.$eval(`#slot-${await idOf(code)} .chain-btn`, b => b.click()); return rw.evaluate(() => ({ note: document.getElementById('xray-note').innerText, href: (document.querySelector('#xray-note a') || {}).href, labels: Array.from(document.querySelectorAll('#grid [data-xray]')).map(x => x.querySelector('.code-pill').textContent + ': ' + x.dataset.xray).join(' | ') })); };
+  const chainOff = () => rw.$eval('.chain-btn[aria-pressed="true"]', b => b.click());
+  const WAIVER = 'https://wsu.service-now.com/student?id=wsu_cat_item&sys_id=b2ab216f87b00b103e3b0e940cbb35ba';
+  const apart = await chainOn('LAWS 3081');
+  check(/LAWS 2008 can also be taken in the same session with an approved Rule Waiver/.test(apart.note) && apart.href === WAIVER && !(await rw.$('#grid [data-part="risk-waiver"]')), `apart, the chain should say a Rule Waiver allows the same session and nothing should be flagged, got ${JSON.stringify(apart)}`);
+  await chainOff();
+  const at = await rw.evaluate(() => { const s = WSLSA.context().slots.find(x => x.code === 'LAWS 2008'); return s.year + '|' + s.session; });
+  await rw.focus(`#slot-${await idOf('LAWS 3081')} .move-sel`);
+  await rw.selectOption(`#slot-${await idOf('LAWS 3081')} .move-sel`, at);
+  check(/LAWS 3081 with LAWS 2008 needs a Rule Waiver/.test(await rw.textContent('#toast')), `moving the two together should say a Rule Waiver is needed, got ${await rw.textContent('#toast')}`);
+  const both = await chainOn('LAWS 3081');
+  check(/you would need an approved Rule Waiver to take the two together\. Apply before the census date/.test(both.note) && both.href === WAIVER && /LAWS 2008: Prerequisite, needs a Rule Waiver/.test(both.labels), `together, the chain should ask for a Rule Waiver, got ${JSON.stringify(both)}`);
+  await chainOff();
+  check(await rw.evaluate(() => document.querySelectorAll('#grid [data-part="risk-waiver"]').length === 1 && /Needs an approved Rule Waiver: [^.]*LAWS 3081/.test((() => { const d = document.createElement('div'); d.innerHTML = WSLSA.buildPrintDoc({ mode: 'A' }); return d.textContent; })())), 'the card and the PDF should both say a Rule Waiver is needed');
+  await rw.click('#grid [data-part="risk-waiver"]');
+  check(await rw.evaluate(u => { const box = document.getElementById('risk-waiver'); const a = box.querySelector('a[target="_blank"]'); return /LAWS 3081/.test(box.innerText) && a.href === u && /noopener/.test(a.rel); }, WAIVER), 'the check should list the subject and link to the Rule Waiver form');
+  await rw.click('.page-tab[data-page="plan"]');
+  await rw.$eval(`#slot-${await idOf('LAWS 2008')} .tick input`, i => i.click());
+  check(!(await rw.$('#grid [data-part="risk-waiver"]')), 'once LAWS 2008 is completed the Rule Waiver should no longer be asked for');
+  // put after the subject that needs it, LAWS 2008 is out of order: that is said at once, on the card, in the checks and in the PDF
+  await rw.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
+  const orders = () => rw.evaluate(() => WSLSA.context().risks.order.map(p => p.code + ' needs ' + p.need));
+  check((await orders()).length === 0, `a WSLSA pathway should not be told its own order is wrong, got ${await orders()}`);
+  const needy = await rw.evaluate(() => { const s = WSLSA.context().slots.find(x => x.code === 'LAWS 3081'); return { y: s.year, id: s.id }; });
+  await rw.focus(`#slot-${await idOf('LAWS 2008')} .move-sel`);
+  await rw.selectOption(`#slot-${await idOf('LAWS 2008')} .move-sel`, (needy.y + 1) + '|Autumn');
+  check(/LAWS 3081(?: and LAWS \d{4})? needs? it first|\d subjects need it first/.test(await rw.textContent('#toast')), `moving LAWS 2008 past the subjects that need it should say so, got ${await rw.textContent('#toast')}`);
+  check((await orders()).indexOf('LAWS 3081 needs LAWS 2008 first') >= 0 && await rw.evaluate(() => { const s = WSLSA.context().slots.find(x => x.code === 'LAWS 3081'); return /Needs LAWS 2008 first/.test(document.querySelector('#slot-' + s.id + ' .subj-meta').textContent); }), `the card and the checks should say what comes first, got ${await orders()}`);
+  await rw.click(`#slot-${await idOf('LAWS 3081')} [data-part="risk-order"]`);
+  check(/LAWS 3081/.test(await rw.textContent('#risk-order')) && await rw.evaluate(() => { const d = document.createElement('div'); d.innerHTML = WSLSA.buildPrintDoc({ mode: 'A' }); return /Planned before a subject it needs: [^.]*LAWS 3081 needs LAWS 2008 first/.test(d.textContent); }), 'the Checks page and the PDF should list it');
+  const listed = (await orders()).length;
+  await rw.click('#risk-order .ck-x');
+  check(await rw.evaluate(() => document.querySelectorAll('#risk-order .ck').length) === listed - 1 && await rw.evaluate(() => /needs LAWS 2008 first/.test(document.getElementById('risk-gone').textContent)), 'each one should be dismissed on its own');
+  await rw.click('.page-tab[data-page="plan"]');
+  await rw.$eval(`#slot-${await idOf('LAWS 2008')} .tick input`, i => i.click());
+  check((await orders()).length === 0 && !(await rw.$('#grid [data-part="risk-order"]')), 'once LAWS 2008 is completed the order should be settled');
+  check(rw.errors.length === 0, 'Rule Waiver console errors: ' + rw.errors.join('; '));
+  await rw.close();
+  }
+
+  // ---------------------------------------------------------------- the Move subjects panel, and moving in the part-time view
+  {
+  const mv = await newPage(browser, { viewport: { width: 1366, height: 768 } });
+  await mv.goto(APP);
+  await mv.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  const idOf = code => mv.evaluate(c => WSLSA.context().slots.find(s => s.code === c).id, code);
+  const layout = () => mv.evaluate(() => Array.from(document.querySelectorAll('#grid .session')).map(s => s.dataset.y + s.dataset.s + ':' + Array.from(s.querySelectorAll('.code-pill')).map(x => x.textContent).join(',')).filter(x => !/:$/.test(x)));
+  const changed = (a, b) => a.filter(x => b.indexOf(x) < 0).concat(b.filter(x => a.indexOf(x) < 0)).map(x => x.split(':')[0]).filter((x, i, l) => l.indexOf(x) === i).sort().join(',');
+  const inYear = code => mv.evaluate(c => Array.from(document.querySelectorAll('#grid .subj')).find(x => x.querySelector('.code-pill').textContent === c).closest('.session').dataset, code).then(d => d.y + d.s);
+  // picks a card up and holds it over a session of the panel
+  const hold = async (from, y, s) => {
+    const el = await mv.$(from);
+    await el.scrollIntoViewIfNeeded();
+    await mv.evaluate(() => scrollBy(0, -60));
+    const a = await el.boundingBox();
+    await mv.mouse.move(a.x + 12, a.y + 8);
+    await mv.mouse.down();
+    await mv.mouse.move(a.x + 18, a.y + 12, { steps: 3 });
+    await mv.waitForSelector('#mover .mv-sess.drop-home');
+    const z = await (await mv.$(`#mover .mv-sess[data-y="${y}"][data-s="${s}"]`)).boundingBox();
+    await mv.mouse.move(z.x + 20, z.y + 12, { steps: 4 });
+    await mv.mouse.move(z.x + 24, z.y + 14);
+    await mv.waitForSelector('#mover .mv-sess.drop-over');
+    return mv.evaluate(() => ({ says: document.getElementById('mover-says').textContent, over: document.querySelector('#mover .drop-over').className, live: document.getElementById('mover').classList.contains('is-live'), fits: document.getElementById('mover').scrollHeight <= document.getElementById('mover').clientHeight + 1, right: document.getElementById('mover').getBoundingClientRect().right, cards: document.querySelector('#grid .subj').getBoundingClientRect().left }));
+  };
+  check(await mv.isHidden('#mover') && await mv.isVisible('#mover-tab') && await mv.getAttribute('#mover-tab', 'aria-expanded') === 'false', 'the Move subjects panel should start closed, with its tab in sight');
+  const start = await layout();
+  await mv.$eval('#year-2', y => y.scrollIntoView());
+  const far = await hold(`#slot-${await idOf('LAWS 2013')} .subj-title`, 5, 'Spring');
+  check(far.live && /drop-warn/.test(far.over) && /^Year 5 Spring · 50 CP, over the 40 CP load/.test(far.says) && far.right <= far.cards + 1, `dragging with the panel closed should show every year beside the cards, got ${JSON.stringify(far)}`);
+  const stood = await mv.evaluate(() => Math.round(document.getElementById('year-2').getBoundingClientRect().top));
+  await mv.mouse.up();
+  check(await inYear('LAWS 2013') === '5Spring' && await mv.isHidden('#mover') && Math.abs(await mv.evaluate(() => document.getElementById('year-2').getBoundingClientRect().top) - stood) <= 1 && !(await mv.$('.drop-warn, .drop-ok, .drop-over, .is-dragging')), 'dropping on Year 5 should move the subject there, put the years away and leave the page where it was');
+  await mv.click('#toast [data-action="undo"]');
+  check(changed(start, await layout()) === '', 'Undo should put the subject back');
+  // open: press a subject, then a session
+  await mv.click('#mover-tab');
+  check(await mv.evaluate(() => document.activeElement.id === 'mover-h' && document.getElementById('mover-tab').hidden && document.querySelectorAll('#mover .mv-chip').length === WSLSA.context().slots.length), 'the panel should open with every subject in it and take focus');
+  await mv.focus('#mover .mv-chip[data-slot="' + await idOf('LAWS 2013') + '"]');
+  await mv.keyboard.press('Enter');
+  check(await mv.evaluate(() => document.activeElement.getAttribute('aria-pressed') === 'true' && /LAWS 2013 is ready to move/.test(document.getElementById('mover-says').textContent) && /Move LAWS 2013 to Year 3 Spring, 40 CP\. Check: 50 CP/.test(document.querySelector('#mover .mv-sess[data-y="3"][data-s="Spring"] .mv-go').getAttribute('aria-label'))), 'pressing a subject should ready it to move and say what each session would mean');
+  await mv.keyboard.press('Escape');
+  check(await mv.evaluate(() => !document.querySelector('#mover [aria-pressed="true"]') && !document.getElementById('mover').hidden), 'Esc should let go of the subject first');
+  await mv.keyboard.press('Enter');
+  await mv.focus('#mover .mv-years > li:last-child .mv-sess[data-s="Spring"] .mv-go');
+  await mv.keyboard.press('Enter');
+  check(await inYear('LAWS 2013') === '6Spring' && await mv.evaluate(() => /mv-chip/.test(document.activeElement.className) && /LAWS 2013/.test(document.activeElement.textContent)), 'the subject should go to a new year from the keyboard, and keep focus in the panel');
+  await mv.keyboard.press('Escape');
+  check(await mv.isHidden('#mover') && await mv.evaluate(() => document.activeElement.id === 'mover-tab'), 'Esc should close the panel and give focus back to its tab');
+  // the words at the foot never shift the list while a subject is held over it
+  await mv.click('#mover-tab');
+  const shift = await mv.evaluate(() => { const b = document.getElementById('mover'); b.scrollTop = 9999; const y = () => document.querySelector('#mover .mv-years').getBoundingClientRect().top; const one = y(); document.getElementById('mover-says').innerHTML = 'x<br>x<br>x<br>x<br>x<br>x'; const two = y(); document.getElementById('mover-says').innerHTML = 'x'; return [one, two, y()]; });
+  check(shift[0] === shift[1] && shift[1] === shift[2], `the panel's list should hold still while its words change, got ${shift}`);
+  // a subject that was pressed first can still be dragged, and letting go of it anywhere else leaves nothing behind
+  const pressed = '#mover .mv-chip[data-slot="' + await idOf('LAWS 2013') + '"]';
+  await mv.click(pressed);
+  await mv.$eval(pressed, c => c.scrollIntoView({ block: 'center' }));
+  const grip = await (await mv.$(pressed)).boundingBox();
+  await mv.mouse.move(grip.x + 12, grip.y + 8);
+  await mv.mouse.down();
+  await mv.mouse.move(grip.x + 18, grip.y + 14, { steps: 3 });
+  await mv.waitForSelector('#mover .mv-sess.drop-home');
+  check(await mv.evaluate(() => !document.querySelector('#mover [aria-pressed="true"]') && !!document.querySelector('#mover .mv-chip.is-dragging') && document.body.classList.contains('drag-on')), 'dragging a pressed subject should carry on as a drag');
+  await mv.mouse.move(700, 8, { steps: 4 });
+  await mv.mouse.up();
+  check(await inYear('LAWS 2013') === '6Spring' && await mv.evaluate(() => !document.querySelector('.drop-ok, .drop-warn, .drop-home, .drop-over, .is-dragging, .drop-badge') && !document.body.classList.contains('drag-on') && /^Drag a subject/.test(document.getElementById('mover-says').textContent)), 'letting go outside the plan should change nothing and clear every highlight');
+  await mv.reload();
+  await mv.waitForFunction(() => window.WSLSA);
+  check(await mv.isVisible('#mover') && await inYear('LAWS 2013') === '6Spring', 'the panel should stay open after a reload');
+  await mv.setViewportSize({ width: 1000, height: 768 });
+  await mv.waitForFunction(() => document.getElementById('mover').hidden);
+  await mv.setViewportSize({ width: 1366, height: 768 });
+  await mv.waitForFunction(() => !document.getElementById('mover').hidden);
+  await mv.click('#mover .mv-x');
+  // part-time: the layout on screen becomes the student's own plan at the first move, and only that subject moves
+  for (const cohort of ['2027', 'pre2027']) {
+    if (await mv.evaluate(() => !!WSLSA.context().custom)) await mv.$eval('[data-action="reset-sequence"]', b => b.click());
+    await mv.selectOption('#sel-cohort', cohort);
+    await mv.click('[data-action="load"][data-load="PT"]');
+    const pt = await layout();
+    const held = await hold(`#slot-${await idOf('ECON 1017')} .subj-title`, 8, 'Autumn');
+    check(held.fits && /which makes 30 CP/.test(held.says) && /drop-ok/.test(held.over), `ten part-time years should fit on a laptop and say what the session would hold, got ${JSON.stringify(held)}`);
+    await mv.mouse.up();
+    const own = await mv.evaluate(() => ({ pace: WSLSA.custom().pace, load: WSLSA.state().load, on: document.querySelector('[data-action="load"][aria-pressed="true"]').textContent }));
+    check(await inYear('ECON 1017') === '8Autumn' && changed(pt, await layout()) === '2Autumn,8Autumn' && own.pace === 20 && own.on === 'Part-time', `${cohort}: a part-time move should change only the two sessions, got ${changed(pt, await layout())} ${JSON.stringify(own)}`);
+    await mv.click('#toast [data-action="undo"]');
+    check(changed(pt, await layout()) === '' && await mv.evaluate(() => WSLSA.state().load) === 'PT', `${cohort}: Undo should go back to the part-time view`);
+    await mv.click('#toast [data-action="redo"]');
+    await mv.reload();
+    await mv.waitForFunction(() => window.WSLSA);
+    check(changed(pt, await layout()) === '2Autumn,8Autumn', `${cohort}: a part-time move should be kept after a reload, got ${changed(pt, await layout())}`);
+  }
+  // let go where it already is, a subject leaves the part-time view as it was, and Move to names the year on screen there
+  await mv.evaluate(() => { localStorage.clear(); WSLSA.select('2788|T046'); });
+  if (await mv.evaluate(() => !!WSLSA.context().custom)) await mv.$eval('[data-action="reset-sequence"]', b => b.click());
+  if (await mv.evaluate(() => WSLSA.state().load) !== 'PT') await mv.click('[data-action="load"][data-load="PT"]');
+  const pair = await mv.$$eval('#year-2 .session[data-s="Autumn"] .subj', l => l.map(x => x.dataset.slot));
+  await mv.$eval('#slot-' + pair[0], x => x.scrollIntoView({ block: 'center' }));
+  const top0 = await (await mv.$('#slot-' + pair[0] + ' .subj-title')).boundingBox();
+  const low = await (await mv.$('#slot-' + pair[1])).boundingBox();
+  await mv.mouse.move(top0.x + 12, top0.y + 8);
+  await mv.mouse.down();
+  await mv.mouse.move(top0.x + 18, top0.y + 12, { steps: 3 });
+  await mv.waitForSelector('#mover .mv-sess.drop-home');
+  await mv.mouse.move(low.x + 150, low.y + 6, { steps: 4 });
+  await mv.mouse.move(low.x + 152, low.y + 7);
+  await mv.mouse.up();
+  check(await mv.evaluate(() => WSLSA.state().load === 'PT' && !WSLSA.context().custom && !document.querySelector('.is-dragging, .drop-ok, .reorder-before')), 'a subject let go where it already is should leave the part-time view as it was');
+  await mv.focus(`#slot-${await idOf('LAWS 3081')} .move-sel`);
+  check(await mv.$eval(`#slot-${await idOf('LAWS 3081')} .move-sel`, s => { const y = s.closest('.session').dataset; const o = Array.from(s.options).find(x => x.value === y.y + '|' + y.s); return !!o && o.disabled; }), 'Move to should show the part-time session a subject is in as where it is');
+  check(mv.errors.length === 0, 'Move subjects console errors: ' + mv.errors.join('; '));
+  await mv.close();
+  // a wide screen has an empty margin for it, so there it starts open and the plan keeps its width
+  const big = await newPage(browser, { viewport: { width: 1920, height: 1000 } });
+  await big.goto(APP);
+  const plan0 = await big.evaluate(() => { const r = document.querySelector('#grid .year').getBoundingClientRect(); const m = document.getElementById('mover').getBoundingClientRect(); return { open: !document.getElementById('mover').hidden, left: Math.round(r.left), w: Math.round(r.width), gap: r.left - m.right, from: m.left }; });
+  await big.click('#mover .mv-x');
+  const plan1 = await big.evaluate(() => { const r = document.querySelector('#grid .year').getBoundingClientRect(); return { left: Math.round(r.left), w: Math.round(r.width) }; });
+  check(plan0.open && plan0.gap >= 20 && plan0.from >= 0 && Math.abs(plan0.left - plan1.left) <= 2 && Math.abs(plan0.w - plan1.w) <= 2, `on a wide screen the panel should stand in the empty margin, got ${JSON.stringify([plan0, plan1])}`);
+  await big.reload();
+  await big.waitForFunction(() => window.WSLSA);
+  check(await big.isHidden('#mover'), 'closed by the student, it should stay closed');
+  await big.close();
+  // on a phone it lies over the plan and makes way for the session pressed
+  const ph = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await ph.goto(APP);
+  await ph.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+  check(await ph.isHidden('#mover-tab') && await ph.isHidden('#mover'), 'a phone should open the panel from Plan tools');
+  await ph.$eval('.pop-item[data-action="mover-toggle"]', b => b.click());
+  check(await ph.evaluate(() => { const r = document.getElementById('mover').getBoundingClientRect(); return r.left === 0 && r.width <= 320 && document.documentElement.scrollWidth <= innerWidth && Array.from(document.querySelectorAll('#mover .mv-chip')).every(c => c.getBoundingClientRect().height >= 30); }), 'on a phone the panel should lie over the plan with room to press');
+  await ph.touchscreen.tap(370, 300);
+  check(await ph.isHidden('#mover'), 'a press on the plan should close it there');
+  await ph.$eval('.pop-item[data-action="mover-toggle"]', b => b.click());
+  await ph.$eval('#mover .mv-x', b => b.click());
+  check(await ph.isHidden('#mover') && await ph.evaluate(() => document.activeElement.matches('.plan-tools .pop-btn')), 'closing it there should give focus back to Plan tools');
+  await ph.$eval('.pop-item[data-action="mover-toggle"]', b => b.click());
+  await ph.$eval('#mover .mv-sess[data-y="3"][data-s="Autumn"] .mv-go', b => b.click());
+  check(await ph.isHidden('#mover') && await ph.evaluate(() => document.activeElement.dataset.y === '3'), 'a session pressed there should close the panel and show that session');
+  check(ph.errors.length === 0, 'Move subjects on a phone console errors: ' + ph.errors.join('; '));
+  await ph.close();
   }
   }
 
@@ -2145,7 +2734,9 @@ async function renderPdf(page, key, mode, orient, file) {
     const both = x => { const e = c.deg.byCode[x.code]; return !x.pending && e && off(e.autumn) && off(e.spring); };
     const a = c.slots.filter(s => s.year === 1 && s.session === 'Autumn');
     const b = c.slots.filter(s => s.year === 1 && s.session === 'Spring');
-    return { a: a.filter(both)[0], b: b.filter(both)[0], warn: b.find(x => { const e = c.deg.byCode[x.code]; return !x.pending && e && !off(e.autumn); }), list: a.map(s => s.id) };
+    // subjects no Law subject waits on, so that a swap changes nothing but the sessions
+    const free = x => both(x) && !/^LAWS /.test(x.code);
+    return { a: a.filter(free)[0], b: b.filter(free)[0], warn: b.find(x => { const e = c.deg.byCode[x.code]; return !x.pending && e && !off(e.autumn); }), list: a.map(s => s.id) };
   });
   check(!!y1.a && !!y1.b && !!y1.warn, 'the check needs subjects that run in both sessions, and one that does not');
   const placeOf = code => sw.evaluate(c => { const x = WSLSA.custom().slots.find(s => s.code === c); return x.y + x.s; }, code);
@@ -2162,10 +2753,18 @@ async function renderPdf(page, key, mode, orient, file) {
   await sw.click('#toast [data-action="undo"]');
   check(await placeOf(y1.a.code) === '1Autumn' && await placeOf(y1.b.code) === '1Spring', 'Undo should swap them back');
   // one of them is not offered there
-  const warnFrom = await sw.evaluate(() => WSLSA.context().slots.find(s => s.year === 1 && s.session === 'Autumn' && !s.pending).id);
+  const warnFrom = await sw.evaluate(() => WSLSA.context().slots.find(s => s.year === 1 && s.session === 'Autumn' && !s.pending && !/^LAWS /.test(s.code)).id);
   await dragOver(`#slot-${warnFrom} .subj-title`, `#slot-${y1.warn.id} .subj-title`);
   const warnBadge = await sw.$eval(`#slot-${y1.warn.id}`, c => ({ cls: c.className, text: (c.querySelector('.swap-badge') || {}).textContent }));
   check(/swap-warn/.test(warnBadge.cls) && warnBadge.text === `Swap with ${y1.warn.code}: ${y1.warn.code} is not offered in Autumn`, `an offering problem should warn, got ${JSON.stringify(warnBadge)}`);
+  await sw.keyboard.press('Escape');
+  await sw.mouse.up();
+  // LAWS 1010 is taken with LAWS 1003 or after it, so a swap that leaves it ahead says so
+  const foundation = await sw.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 1003').id);
+  if (await sw.evaluate(() => /moved|swapped/.test(WSLSA.history().undoLabel))) await sw.click('#section-tools [data-action="undo"]');
+  await dragOver(`#slot-${foundation} .subj-title`, `#slot-${y1.b.id} .subj-title`);
+  const orderBadge = await sw.$eval(`#slot-${y1.b.id}`, c => ({ cls: c.className, text: (c.querySelector('.swap-badge') || {}).textContent }));
+  check(/swap-warn/.test(orderBadge.cls) && /LAWS 1010 needs LAWS 1003 first or alongside/.test(orderBadge.text), `a swap that breaks the order should warn, got ${JSON.stringify(orderBadge)}`);
   // leaving the card goes back to a plain move
   const head = await (await sw.$('#year-1 .session[data-s="Spring"] .session-head')).boundingBox();
   await sw.mouse.move(head.x + 30, head.y + 8, { steps: 4 });
@@ -2212,6 +2811,93 @@ async function renderPdf(page, key, mode, orient, file) {
   await swOpen.close();
   check(sw.errors.length === 0, 'swap console errors: ' + sw.errors.join('; '));
   await sw.close();
+
+  // ---------------------------------------------------------------- the site open in two tabs: neither loses what the other saved
+  const two = await browser.newContext({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+  await two.addInitScript(() => {
+    localStorage.setItem('wslsa-2027-tour-dismissed', '1');
+    const put = Storage.prototype.setItem;
+    window.saves = 0;
+    Storage.prototype.setItem = function (k, v) { if (/:v1$/.test(k)) window.saves++; put.call(this, k, v); };
+  });
+  const tabA = await two.newPage();
+  const tabB = await two.newPage();
+  const tabErrors = [];
+  for (const t of [tabA, tabB]) {
+    t.on('pageerror', e => tabErrors.push(e.message));
+    await t.goto(APP);
+    await t.evaluate(() => WSLSA.select('2788|T046'));
+  }
+  const ticks = t => t.evaluate(() => WSLSA.context().slots.filter(s => s.done).map(s => s.code).sort().join(', '));
+  const tick = (t, code) => t.evaluate(x => { const s = WSLSA.context().slots.find(z => z.code === x); document.querySelector('#slot-' + s.id + ' .tick input').click(); }, code);
+  const saves = t => t.evaluate(() => window.saves);
+  const settle2 = () => tabA.waitForTimeout(120);
+  // both on the screen: a change shows in the other at once, and is not written back and forth
+  const savesBefore = await saves(tabB);
+  await tick(tabA, 'LAWS 1003');
+  await settle2();
+  check(await ticks(tabB) === 'LAWS 1003' && /changed in another tab/.test(await tabB.textContent('#toast')) && await saves(tabB) === savesBefore, `a tick in one tab should show in the other without being saved again, got ${await ticks(tabB)} and ${await saves(tabB) - savesBefore} more saves`);
+  check(await tabB.evaluate(() => WSLSA.history().undo) === 0, 'the other tab should have no step to undo that would bring back the older copy');
+  await tick(tabB, 'LAWS 1010');
+  await settle2();
+  check(await ticks(tabA) === 'LAWS 1003, LAWS 1010', `the first tab should follow too, got ${await ticks(tabA)}`);
+  // each keeps its own degree and any window, unless the plan it shows is the one that changed
+  await tabB.evaluate(() => WSLSA.select('2848|BASE'));
+  await tabB.click('[data-action="repace-open"]');
+  await tick(tabA, 'LAWS 2003');
+  await settle2();
+  check(await tabB.evaluate(() => WSLSA.state().degree === '2848' && !!document.getElementById('rp-form')) && await tabA.evaluate(() => WSLSA.state().degree) === '2788', 'a change to another degree should leave the degree and the open window of this tab alone');
+  await tabB.keyboard.press('Escape');
+  // one tab in the background: it catches up when it is come back to, before it can save its older copy
+  const hide = (t, off) => t.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, off);
+  await hide(tabB, true);
+  await tick(tabA, 'LAWS 2018');
+  await tabA.click('#section-tools [data-action="undo"]');
+  await tick(tabA, 'LAWS 2013');
+  await settle2();
+  await hide(tabB, false);
+  await tick(tabB, 'LAWS 1003');
+  await settle2();
+  await tabA.reload();
+  check(await tabA.evaluate(() => { WSLSA.select('2788|T046'); return WSLSA.context().slots.filter(s => s.done).map(s => s.code).sort().join(', '); }) === 'LAWS 1003, LAWS 1010, LAWS 2003, LAWS 2013' && await tabA.evaluate(() => Object.keys(WSLSA.state().done['2848|BASE'] || {}).length) === 1, 'nothing ticked in either tab should be lost');
+  check(tabErrors.length === 0, 'two tab console errors: ' + tabErrors.join('; '));
+  await two.close();
+
+  // ---------------------------------------------------------------- a browser that does not let the page copy: a window has the text instead
+  const nc = await newPage(browser);
+  await nc.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new DOMException('no', 'NotAllowedError')) } });
+    document.execCommand = () => false;
+  });
+  await nc.goto(APP);
+  await nc.waitForFunction(() => window.WSLSA);
+  for (const [action, name, text] of [['copy-codes', 'Subject codes', /^LAWS 1003 /], ['share', 'Plan link', /^http/], ['enq-copy', 'Details for WesternNow', /Bachelor of/]]) {
+    if (action === 'enq-copy') await nc.click('.enq-pill');
+    await nc.$eval(`[data-action="${action}"]:not(:disabled)`, b => b.click());
+    await nc.waitForSelector('#share-url');
+    const shown = await nc.evaluate(() => { const t = document.getElementById('share-url'); return { name: document.getElementById('share-h').textContent, text: t.value, picked: document.activeElement === t && t.selectionEnd - t.selectionStart === t.value.length }; });
+    check(shown.name === name && text.test(shown.text) && shown.picked, `${action} should offer its text to copy by hand when the browser will not copy it, got ${JSON.stringify([shown.name, shown.text.slice(0, 60), shown.picked])}`);
+    await nc.keyboard.press('Escape');
+    await nc.waitForFunction(() => !document.querySelector('#modal-root .modal'));
+  }
+  check(nc.errors.length === 0, 'copying console errors: ' + nc.errors.join('; '));
+  await nc.close();
+
+  // ---------------------------------------------------------------- a browser that keeps nothing: the page works and says so, once
+  for (const [kind, how] of [['blocks', () => { Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('denied', 'SecurityError'); } }); }],
+    ['has filled', () => { const put = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (/:v1$/.test(k)) throw new DOMException('full', 'QuotaExceededError'); put.call(this, k, v); }; }]]) {
+    const nk = await newPage(browser);
+    await nk.addInitScript(how);
+    await nk.goto(APP);
+    await nk.waitForFunction(() => window.WSLSA);
+    const quiet = await nk.textContent('#toast');
+    await nk.$eval('#grid .tick input', b => b.click());
+    const said = await nk.waitForFunction(() => /not saving your plan/.test(document.getElementById('toast').textContent), null, { timeout: 8000 }).then(() => true).catch(() => false);
+    const more = await nk.evaluate(() => { const t = document.getElementById('toast'); const b = t.querySelector('[data-action="share"]'); t.textContent = ''; document.querySelectorAll('#grid .tick input')[1].click(); return { button: !!b, ticked: Object.keys(WSLSA.state().done[Object.keys(WSLSA.state().done)[0]] || {}).length }; });
+    check(!quiet && said && more.button && more.ticked === 2, `a browser that ${kind} its storage should be told of once there is something to lose, got ${JSON.stringify([quiet, said, more])}`);
+    check(nk.errors.length === 0, `storage console errors: ${nk.errors.join('; ')}`);
+    await nk.close();
+  }
   }
 
   if (part('views')) {
@@ -2343,10 +3029,10 @@ async function renderPdf(page, key, mode, orient, file) {
   check((await smallTargets(fi2)).length === 0, 'filter controls should be at least 24 px: ' + (await smallTargets(fi2)).join('; '));
   await fi2.fill('#grid-q', '');
   // the PDF is not affected by what is on screen
-  const pdfBefore = await fi2.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan">[^<]*</, ''));
+  const pdfBefore = await fi2.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan"[^>]*>[^<]*</, ''));
   await fi2.click('[data-action="grid-view"][data-view="action"]');
   await fi2.fill('#grid-q', 'torts');
-  check(await fi2.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan">[^<]*</, '')) === pdfBefore, 'the PDF should ignore the view and the filter');
+  check(await fi2.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan"[^>]*>[^<]*</, '')) === pdfBefore, 'the PDF should ignore the view and the filter');
   check(fi.errors.length === 0 && fi2.errors.length === 0, 'filter console errors: ' + fi.errors.concat(fi2.errors).join('; '));
   await fi.close();
   await fi2.close();
@@ -2385,7 +3071,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const themeBtn = '[data-action="theme-toggle"]';
   check(await themeNow() === 'light' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'false' && /Dark mode/.test(await dk.textContent(themeBtn)), 'the site should start light, with a Dark mode button');
   check(await paint('.cover') === 'rgb(125, 0, 40)' && await paint('html') === 'rgb(255, 255, 255)' && await paint('.shelf') === 'rgb(246, 241, 234)', 'light mode should be the association\'s burgundy and cream on white');
-  const paperLight = await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan">[^<]*</, ''));
+  const paperLight = await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan"[^>]*>[^<]*</, ''));
   await dk.click(themeBtn);
   check(await themeNow() === 'dark' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'true' && /Light mode/.test(await dk.textContent(themeBtn)), 'pressing it should switch to dark and offer light');
   check(await dk.evaluate(() => localStorage.getItem('wslsa-2027-theme')) === 'dark', 'the choice should be saved');
@@ -2404,7 +3090,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await dk.$eval('#cat-results tr.in-plan td.c-plan', c => !/rgba/.test(getComputedStyle(c).backgroundColor)), 'the sticky column should hide what scrolls under it');
   await dk.click('[data-action="tab"][data-tab="structure"]');
   // the paper stays paper
-  check(await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan">[^<]*</, '')) !== '', 'the document should build in dark');
+  check(await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan"[^>]*>[^<]*</, '')) !== '', 'the document should build in dark');
   await dk.click('[data-action="export-open"]');
   await dk.waitForTimeout(120);
   check(await paint('#preview-stage .pdoc') === 'rgb(255, 255, 255)' && await paint('#preview-stage .pdoc', 'color') === 'rgb(42, 40, 43)' && await paint('#preview-stage .pdoc', 'colorScheme') === 'light', 'the A4 preview should stay white paper in dark mode');
@@ -2460,6 +3146,10 @@ async function renderPdf(page, key, mode, orient, file) {
   check(!(await promptShows(t2)), 'a browser with a saved plan should not be asked');
   const t3 = await firstVisit(planLink);
   check(!(await promptShows(t3)), 'someone arriving by a share link should not be asked');
+  // a student sent here by an app that marks its links is as new as any other, and the mark does not travel on
+  const t5b = await firstVisit(APP + '?utm_source=ig&fbclid=IwAR0abc_123');
+  check(await promptShows(t5b) && !/fbclid|utm_/.test(await t5b.evaluate(() => WSLSA.planUrl())), 'a link marked by an app should still offer the tour, and plan links should leave the mark out');
+  await t5b.close();
   const t4 = await firstVisit(APP + '?d=1');
   check(!(await promptShows(t4)), 'someone arriving with plan parameters should not be asked');
   const t5 = await firstVisit(APP, () => { localStorage.setItem('wslsa-2027-explorer-unrelated', '1'); localStorage.setItem('wslsa-2027-tour-dismissed', '1'); });
@@ -2735,6 +3425,47 @@ async function renderPdf(page, key, mode, orient, file) {
   const m = await newPage(browser, { viewport: { width: 390, height: 844 } });
   await m.goto(APP);
   check(await m.evaluate(() => document.documentElement.scrollWidth <= 390), 'no horizontal scroll at 390px');
+  // nor with a wider font standing in for the web fonts, as on a phone that has not loaded them yet
+  const standIn = await newPage(browser, { viewport: { width: 390, height: 844 } });
+  await standIn.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  await standIn.goto(APP, { waitUntil: 'domcontentloaded' });
+  await standIn.waitForFunction(() => window.WSLSA);
+  await standIn.addStyleTag({ content: '* { letter-spacing: .045em !important; } :root { --sans: Verdana, "DejaVu Sans", system-ui, sans-serif !important; }' });
+  const tooWide = [];
+  const four = ['plan', 'checks', 'subjects', 'degree'];
+  for (const [w, pages, key] of [[390, four], [360, ['plan']], [320, four], [768, ['plan']], [1200, ['plan']], [320, four, '2843|BASE'], [344, ['degree']], [320, four, '2538|0002']]) {
+    if (key) await standIn.evaluate(k => WSLSA.select(k), key);
+    await standIn.setViewportSize({ width: w, height: 844 });
+    for (const name of pages) {
+      await standIn.evaluate(n => document.querySelector('.page-tab[data-page="' + n + '"]').click(), name);
+      const by = await standIn.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      if (by > 0) tooWide.push(`${name}${key ? ' of ' + key : ''} at ${w}px by ${by}px`);
+    }
+  }
+  check(!tooWide.length, `a wider stand-in font should never make the page scroll sideways, got ${tooWide.join(', ')}`);
+  await standIn.close();
+  // nor a plan, a subject or a note named without a single space
+  const noGap = await firstVisit(APP, () => {
+    localStorage.setItem('wslsa-2027-tour-dismissed', '1');
+    const w = 'MyDegreePlanFinalVersion'.repeat(5);
+    localStorage.setItem('wslsa-2027-pathway-explorer:v1', JSON.stringify({ mode: 'custom', degree: '2788', custom: { name: w, code: 'MYPLAN2027', cp: 80, tpl: '', start: 2027, years: 1, loads: {}, notes: { 0: w }, slots: [{ y: 1, s: 'Autumn', code: 'ABCD 1000', title: w, cp: 10, done: false, o: '' }] } }));
+  }, { viewport: { width: 390, height: 844 } });
+  await noGap.waitForFunction(() => window.WSLSA);
+  const past = [];
+  for (const w of [320, 390, 1366]) {
+    await noGap.setViewportSize({ width: w, height: 844 });
+    for (const name of four) {
+      await noGap.evaluate(n => document.querySelector('.page-tab[data-page="' + n + '"]').click(), name);
+      const by = await noGap.evaluate(() => {
+        const last = document.querySelector('.cover h1').getBoundingClientRect();
+        return [document.documentElement.scrollWidth - document.documentElement.clientWidth, Math.round(Math.max(0, last.right - innerWidth))];
+      });
+      if (by[0] > 0 || by[1] > 0) past.push(`${name} at ${w}px by ${by}`);
+    }
+  }
+  check(await noGap.evaluate(() => /^MyDegreePlan/.test(WSLSA.custom().name) && !!document.querySelector('.session-note')) && !past.length, `a name with no spaces should break inside the page, got ${past.join(', ')}`);
+  check(noGap.errors.length === 0, 'long name console errors: ' + noGap.errors.join('; '));
+  await noGap.close();
   // on a phone the pages, Undo and the progress line stay at the bottom of the screen, however far the plan is scrolled
   await m.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
   await m.evaluate(() => window.scrollTo(0, document.getElementById('grid').getBoundingClientRect().top + window.scrollY));
@@ -3130,6 +3861,83 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await tr.evaluate(() => WSLSA.context().slots.filter(s => s.done).map(s => s.code)).then(d => d.length > 0 && d.every(x => majorFrom.indexOf(x) >= 0)), 'changing major should keep the subjects both majors share ticked');
   check(tr.errors.length === 0, 'transfer console errors: ' + tr.errors.join('; '));
   await tr.close();
+
+  // ---------------------------------------------------------------- a Leave of Absence is kept, whatever the load
+  const la = await newPage(browser, { viewport: { width: 1366, height: 900 } });
+  await la.goto(APP);
+  await la.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+  // how many subjects each session shows, by year and first letter ("2A" is Year 2 Autumn)
+  const laGrid = () => la.evaluate(() => { const out = {}; document.querySelectorAll('#grid .session:not(.session-summer)').forEach(s => { out[s.dataset.y + s.dataset.s[0]] = s.querySelectorAll('.subj').length; }); return out; });
+  const laLoads = () => la.evaluate(() => JSON.stringify(WSLSA.custom().loads));
+  await la.$eval('[data-action="session-load"][data-y="2"][data-s="Autumn"][data-v="0"]', b => b.click());
+  check(/set to a Leave of Absence\. The 4 subjects in it need a new session, so move them or press Re-Pace/.test(await la.textContent('#toast')), `setting a leave should say what becomes of the subjects there, got ${await la.textContent('#toast')}`);
+  // Re-Pace at the same load moves them on, and keeps the time off
+  await la.click('[data-action="repace-open"]');
+  check(await la.getAttribute('[data-action="rp-load"][data-v="40"]', 'aria-pressed') === 'true' && await la.isEnabled('#rp-apply'), 'Re-Pace should open on the load in use, ready to lay the plan out around the leave');
+  check(await la.$$eval('#rp-preview .rp-rows .ps-row', r => r.filter(x => x.querySelector('.rp-break')).map(x => x.querySelector('.ps-when').textContent).join()) === 'Autumn 2028', 'the preview should show the leave where it was set');
+  await la.click('#rp-apply');
+  await la.waitForFunction(() => !document.getElementById('rp-form'));
+  const laFull = await laGrid();
+  check(laFull['2A'] === 0 && laFull['1S'] === 4 && laFull['2S'] === 4 && Object.values(laFull).every(n => n <= 4) && await laLoads() === '{"3":0}', `a new layout should leave the time off empty and set, got ${JSON.stringify(laFull)} ${await laLoads()}`);
+  await la.keyboard.press('Control+z');
+  // part-time, the leave is left empty too, a subject dropped on it is told so, and the first move there keeps it
+  await la.click('[data-action="load"][data-load="PT"]');
+  const laPart = await laGrid();
+  check(laPart['2A'] === 0 && laPart['1S'] === 2 && laPart['2S'] === 2 && laPart['3A'] === 2 && Object.values(laPart).every(n => n <= 2), `the part-time view should leave the time off empty, got ${JSON.stringify(laPart)}`);
+  const laCode = await la.$eval('#year-4 .move-sel', s => s.closest('.subj').querySelector('.code-pill').textContent.trim());
+  await la.selectOption('#year-4 .move-sel', '10|Spring');
+  const laMoved = await laGrid();
+  check(laMoved['2A'] === 0 && laMoved['10S'] === 1 && laPart['4A'] + laPart['4S'] - laMoved['4A'] - laMoved['4S'] === 1 && await laLoads() === '{"3":0}', `moving ${laCode} part-time should keep the leave, got ${JSON.stringify(laMoved)} ${await laLoads()}`);
+  // Defer passes over it, for the subject itself and for those that move with it
+  await la.keyboard.press('Control+z');
+  await la.click('[data-action="load"][data-load="FT"]');
+  await la.evaluate(() => { document.querySelector('[data-action="reset-sequence"]').click(); });
+  await la.$eval('[data-action="session-load"][data-y="2"][data-s="Autumn"][data-v="0"]', b => b.click());
+  const laDefer = await la.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 2003').id);
+  await la.$eval(`#slot-${laDefer} [data-action="picker-open"]`, b => b.click());
+  await la.click('.modal [data-action="defer"]');
+  check(await la.evaluate(() => { const s = WSLSA.context().slots.find(x => x.code === 'LAWS 2003'); return s.year + s.session; }) === '3Autumn', `Defer should pass over a session set to a leave, got ${await la.textContent('#toast')}`);
+  check(la.errors.length === 0, 'leave console errors: ' + la.errors.join('; '));
+  await la.close();
+
+  // ---------------------------------------------------------------- planned for a session that is over and never ticked: still to be taken
+  const rt = await newPage(browser, { viewport: { width: 1366, height: 900 } });
+  await rt.goto(APP);
+  const rtStart = async (began, now) => {
+    await rt.evaluate(() => localStorage.clear());
+    await rt.reload();
+    await rt.evaluate(d => { WSLSA.setNow(d); WSLSA.select('2788|T046'); }, now);
+    await rt.selectOption('#sel-cohort', 'pre2027');
+    await rt.selectOption('#sel-began', began);
+  };
+  const rtUntick = codes => rt.evaluate(l => l.forEach(c => document.querySelector('#slot-' + WSLSA.context().slots.find(s => s.code === c).id + ' .tick input').click()), codes);
+  const rtAt = code => rt.evaluate(c => { const s = WSLSA.context().slots.find(x => x.code === c); return s ? s.year + s.session + (s.done ? '+' : '') : ''; }, code);
+  await rtStart('2022', '2026-12-27');
+  check(/^Every session you planned has begun\s*31 subjects and 9 choices are not ticked off yet\./.test(await rt.textContent('.next-main')), `a plan whose sessions are all past should not be called complete, got ${(await rt.textContent('.next-main')).slice(0, 160)}`);
+  await rt.click('[data-action="past-done"]');
+  await rtUntick(['LAWS 2008', 'LAWS 4015']);
+  check(/2 subjects and 9 choices are not ticked off yet/.test(await rt.textContent('.next-main')), 'it should count what is still not ticked');
+  const rtKept = await rt.evaluate(() => WSLSA.context().slots.filter(s => s.done).map(s => s.code + s.year + s.session).sort().join());
+  await rt.click('.next-main [data-action="repace-open"]');
+  await rt.click('[data-action="rp-load"][data-v="40"]');
+  check(await rt.isEnabled('#rp-apply') && /^290 CP kept · Remaining 110 CP re-paced/.test(await rt.textContent('.rp-summary')) && /Not ticked off: LAWS 2008, LAWS 4015 and 9 open slots were planned for sessions that have ended, so they are laid out again/.test(await rt.textContent('#rp-preview')), `Re-Pace should lay out again what was not passed, got ${(await rt.textContent('#rp-preview')).slice(0, 260)}`);
+  await rt.click('#rp-apply');
+  await rt.waitForFunction(() => !document.getElementById('rp-form'));
+  check(await rtAt('LAWS 2008') === '6Spring' && /^[67]/.test(await rtAt('LAWS 4015')) && await rt.evaluate(() => WSLSA.context().slots.filter(s => s.done).map(s => s.code + s.year + s.session).sort().join()) === rtKept, `what was not passed should be in the sessions ahead and the rest where it was, got ${await rtAt('LAWS 2008')} ${await rtAt('LAWS 4015')}`);
+  // results come out some weeks after a session ends, and until then its subjects count as under way
+  await rtStart('2025', '2026-11-20');
+  await rt.click('[data-action="past-done"]');
+  const [rtOver, rtNow] = await rt.evaluate(() => ['Autumn', 'Spring'].map(x => WSLSA.context().slots.find(s => s.year === 2 && s.session === x && s.done && /^LAWS/.test(s.code)).code));
+  await rtUntick([rtOver, rtNow]);
+  await rt.click('[data-action="repace-open"]');
+  await rt.click('[data-action="rp-load"][data-v="40"]');
+  const rtHint = await rt.$$eval('#rp-preview .pick-hint', l => l.map(x => x.textContent).find(t => /^Not ticked off/.test(t)) || '');
+  check(rtHint.indexOf(rtOver) > 0 && rtHint.indexOf(rtNow) < 0, `only a session whose results are out should be laid out again, got ${rtHint}`);
+  await rt.click('#rp-apply');
+  await rt.waitForFunction(() => !document.getElementById('rp-form'));
+  check(+(await rtAt(rtOver))[0] >= 3 && await rtAt(rtNow) === '2Spring', `${rtOver} should move on and ${rtNow} stay, got ${await rtAt(rtOver)} and ${await rtAt(rtNow)}`);
+  check(rt.errors.length === 0, 'retaken console errors: ' + rt.errors.join('; '));
+  await rt.close();
   }
 
   if (part('handbook')) {

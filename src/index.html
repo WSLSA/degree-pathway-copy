@@ -124,7 +124,11 @@
           <section class="micro-legend" id="legend" aria-label="Legend"></section>
         </section>
         <div class="plan-empty" id="grid-empty" hidden></div>
-        <section class="grid" id="grid" aria-label="Your plan"></section>
+        <div class="plan-cols" id="plan-cols">
+          <div class="mover-edge"><button type="button" class="mover-tab" id="mover-tab" data-action="mover-toggle" aria-expanded="false" aria-controls="mover" title="Open a list of every year and session to drag subjects between">Move subjects</button></div>
+          <aside class="mover" id="mover" aria-label="Move subjects between sessions" hidden></aside>
+          <section class="grid" id="grid" aria-label="Your plan"></section>
+        </div>
       </div>
     </div>
 

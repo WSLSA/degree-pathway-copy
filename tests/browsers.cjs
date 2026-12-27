@@ -166,7 +166,7 @@ async function walk(browser, engine, device) {
     check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', tag + ': the theme button should switch to dark');
     await press('[data-action="theme-toggle"]');
     const doc = await page.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }));
-    check(doc.length > 5000 && !/undefined|NaN|\[object/.test(doc.replace(/pd-plan">[^<]*</, '')), tag + ': the PDF guide should build');
+    check(doc.length > 5000 && !/undefined|NaN|\[object/.test(doc.replace(/pd-plan"[^>]*>[^<]*</, '')), tag + ': the PDF guide should build');
   });
   if (device) {
     await step('fits the phone', async () => {

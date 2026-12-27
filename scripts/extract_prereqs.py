@@ -19,6 +19,9 @@ import openpyxl
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "prerequisites.json"
 HEAD_ROW = 5
+# prerequisites a student may take in the same session once the University has approved a Rule Waiver, which the map does
+# not hold: each was confirmed by WSLSA
+WAIVER = {"LAWS 3081": ["LAWS 2008"]}
 TOKEN = re.compile(r"[A-Z]{4} \d{4}|\bAND\b|\bOR\b|\(|\)")
 
 
@@ -138,9 +141,11 @@ def main():
         subjects[code] = entry
         if str(r["Closest 2848 subject"]).startswith("No counterpart"):
             unmatched.append(code)
+    for code, names in WAIVER.items():
+        subjects[code]["waiver"] = names
     read = re.search(r"read (\d+ \w+ \d{4})", str(wb["Core subjects"]["B2"].value))
     data = {
-        "about": "Prerequisites of the Law subjects, written by scripts/extract_prereqs.py from a map of the 2027 Handbook's subject pages, so change the map and run it again. 'before' must be completed first and 'with' can be taken in the same session. Each is a list of groups: every group must be met, and any one subject in a group meets it. 'added' marks what the 2027 page of an old subject asks for and the 2024-25 Handbook did not. 'equivalent' holds the pairs the Handbook itself calls equivalent, and 'unmatched' the old subjects that nothing in 2027 replaces.",
+        "about": "Prerequisites of the Law subjects, written by scripts/extract_prereqs.py from a map of the 2027 Handbook's subject pages, so change the map and run it again. 'before' must be completed first and 'with' can be taken in the same session. Each is a list of groups: every group must be met, and any one subject in a group meets it. 'added' marks what the 2027 page of an old subject asks for and the 2024-25 Handbook did not. 'waiver' names the prerequisites that can be taken in the same session with an approved Rule Waiver. 'equivalent' holds the pairs the Handbook itself calls equivalent, and 'unmatched' the old subjects that nothing in 2027 replaces.",
         "source": "2027 Handbook",
         "read": read.group(1) if read else "",
         "equivalent": equivalent,

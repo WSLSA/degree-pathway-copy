@@ -1,5 +1,5 @@
 {
- "about": "Prerequisites of the Law subjects, written by scripts/extract_prereqs.py from a map of the 2027 Handbook's subject pages, so change the map and run it again. 'before' must be completed first and 'with' can be taken in the same session. Each is a list of groups: every group must be met, and any one subject in a group meets it. 'added' marks what the 2027 page of an old subject asks for and the 2024-25 Handbook did not. 'equivalent' holds the pairs the Handbook itself calls equivalent, and 'unmatched' the old subjects that nothing in 2027 replaces.",
+ "about": "Prerequisites of the Law subjects, written by scripts/extract_prereqs.py from a map of the 2027 Handbook's subject pages, so change the map and run it again. 'before' must be completed first and 'with' can be taken in the same session. Each is a list of groups: every group must be met, and any one subject in a group meets it. 'added' marks what the 2027 page of an old subject asks for and the 2024-25 Handbook did not. 'waiver' names the prerequisites that can be taken in the same session with an approved Rule Waiver. 'equivalent' holds the pairs the Handbook itself calls equivalent, and 'unmatched' the old subjects that nothing in 2027 replaces.",
  "source": "2027 Handbook",
  "read": "27 December 2026",
  "equivalent": {
@@ -418,7 +418,8 @@
    "before": [
     ["LAWS 2008"]
    ],
-   "beforeText": "LAWS 2008"
+   "beforeText": "LAWS 2008",
+   "waiver": ["LAWS 2008"]
   },
   "LAWS 3082": {
    "title": "Property Law",

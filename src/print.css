@@ -9,7 +9,7 @@
   --p-burgundy: #7D0028;
   --p-crimson: #8B0029;
   --p-gold: #C59B27;
-  --p-bronze: #9A7414;
+  --p-bronze: #80620F;
   --p-ink: #1E1D20;
   --p-text: #2A282B;
   --p-muted: #625D60;
@@ -32,6 +32,8 @@
 .pdoc.landscape { width: 277mm; }
 .pdoc * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
 .pdoc h1, .pdoc h2, .pdoc h3, .pdoc h4, .pdoc p { margin: 0; }
+/* as on paper: the preview must not take the site's link colour, which is a pale one in the dark theme */
+.pdoc a { color: inherit; text-decoration: none; }
 .pdoc .slash { color: var(--p-gold); font-style: italic; padding: 0 .04em; }
 
 /* masthead */
