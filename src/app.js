@@ -117,7 +117,9 @@
         year: r[0], session: r[1] === 'A' ? 'Autumn' : 'Spring', slot: r[2], code: r[3], title: r[4], type: r[5],
         offered: r[6], cp: r[7], notes: r[8], kind: r[9], pool: r[10] || null,
         options: r[11] ? r[11].map(function (o) { return { code: o[0], title: o[1], tbcFlag: o[2] }; }) : null,
-        id: r[0] + r[1] + r[2],
+        // a row keeps the id of its first place, wherever the recommended order now has it, so that choices, ticks and links
+        // stay with their subject
+        id: r[12], suggest: r[13] || '',
       };
     });
   });
@@ -133,6 +135,10 @@
     EXTRA_BY_CODE[code].title = LEGACY[code];
     EXTRA_BY_CODE[code].legacy = true;
   });
+  // The pre-2027 law subjects are in no 2027 degree, and current students can still take them until their final offering,
+  // so the sessions the 2027 Handbook has for them come on their own.
+  const OLDER = {};
+  Object.keys(RAW.older).forEach(function (code) { OLDER[code] = { autumn: RAW.older[code][0], spring: RAW.older[code][1] }; });
   // The University's own recommended sequences for students who started before 2027, from its 2025 Handbook pages.
   // A program is matched to a degree here by its code; the two Bachelor of Laws programs and the Advanced Information
   // Systems program had other codes then.
@@ -216,7 +222,7 @@
   }
   function sessionValue(entry, session) { return session === 'Autumn' ? entry.autumn : entry.spring; }
   function offerFor(deg, code, session) {
-    const e = deg.byCode[code] || GLOBAL_BY_CODE[code];
+    const e = deg.byCode[code] || GLOBAL_BY_CODE[code] || OLDER[code];
     if (!e || session === 'Summer') return null;
     const info = parseOffered(sessionValue(e, session));
     if (e.source && /^2026/.test(e.source)) info.y2026 = true;
@@ -455,6 +461,12 @@
     if (out.cohort === startCohort(out.start)) out.cohort = '';
     return out;
   }
+  // An edited pathway is shown as that pathway, so its name, course code and credit points are always the pathway's own,
+  // whatever a link or a backup gives for them.
+  function sanitiseEdit(e, key) {
+    const deg = DEG[key.split('|')[0]];
+    return sanitiseCustom(Object.assign({}, e, { tpl: key, name: deg.title, code: deg.code, cp: deg.cp }));
+  }
   const SESSION_LOADS = [[0, 'Leave of Absence'], [10, ''], [20, 'Part-time'], [30, ''], [40, 'Standard'], [50, 'Overload']];
   function sanitiseLoads(l) {
     const out = {};
@@ -546,7 +558,7 @@
     if (s.edits && typeof s.edits === 'object') {
       Object.keys(s.edits).forEach(function (key) {
         if (!PATH[key] || !s.edits[key] || typeof s.edits[key] !== 'object') return;
-        const e = sanitiseCustom(Object.assign({}, s.edits[key], { tpl: key }));
+        const e = sanitiseEdit(s.edits[key], key);
         if (e) out.edits[key] = e;
       });
     }
@@ -578,8 +590,8 @@
   // ---- share links. The address bar stays clean while a student plans; a link is built only when
   // they copy it or print. The plan text names the pathway and carries only what differs from it:
   //   2788-T046/p=2A3:LAWS3067/d=Pw/c=PC      a WSLSA pathway with a choice, ticks and a campus
-  //   my/tp=2788-T046/s=0-12,1U:LAWS2003::13,14-39   a custom copy of that pathway: runs of untouched
-  //                                                   template slots as index ranges, changed slots in full
+  //   my/tp=2788-T046/v=2/s=0-12,1U:LAWS2003::13,14-39   a custom copy of that pathway: runs of untouched
+  //                                                       template slots as index ranges, changed slots in full
   // Subject titles are looked up from the code, so only titles typed in by hand travel in the link.
   // The text is then scrambled into a code that differs on every share (scrambleLink below).
   const SESS_LETTER = { Autumn: 'A', Spring: 'S', Summer: 'U' };
@@ -588,7 +600,7 @@
   function enc(s) { return encodeURIComponent(s).replace(/[!'()*.~]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
   function dec(s) { try { return decodeURIComponent(s); } catch (e) { return ''; } }
   function linkCode(code) { return normCode(code) === code ? code.replace(' ', '') : enc(code); }
-  function linkKey(key) { return key.replace('|BASE', '').replace('|', '-'); }
+  function linkKey(key) { return key.replace('|BASE', '').split('|').join('-'); }
   function keyFromLink(s) { const m = /^(\d{4})(?:-([A-Z0-9]+))?$/.exec(s || ''); return m ? m[1] + '|' + (m[2] || 'BASE') : ''; }
   // completed ticks travel as one bit per slot, six to a character
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -606,6 +618,21 @@
     for (let i = 0; i < n; i++) out.push(((Math.max(0, B64.indexOf(s.charAt(Math.floor(i / 6)))) >> (i % 6)) & 1) === 1);
     return out;
   }
+  // A pathway's rows in the order and the sessions they first had, which their ids give. The ticks in a link are counted in
+  // this order.
+  const BOOK = {};
+  function bookRows(key) {
+    if (!BOOK[key]) {
+      BOOK[key] = PATH[key].map(function (r) { return Object.assign({}, r, { year: +r.id.charAt(0), session: LETTER_SESS[r.id.charAt(1)], slot: +r.id.slice(2) }); })
+        .sort(function (a, b) { return orderIdx(a.year, a.session) - orderIdx(b.year, b.session) || a.slot - b.slot; });
+    }
+    return BOOK[key];
+  }
+  // The slots an edited copy in a link is written against: the pathway as it is now or, for a link made before the pathways
+  // took the recommended order (one without v=2), as it was then.
+  function linkRows(tpl, book) {
+    return (book ? bookRows(tpl) : PATH[tpl]).map(function (raw) { return resolveSlot(raw, DEG[tpl.split('|')[0]], OPT[tpl], {}, {}); });
+  }
   function guideLink(key) {
     const picks = state.picks[key] || {};
     const done = state.done[key] || {};
@@ -616,17 +643,18 @@
       return r.id + ':' + linkCode(k.code) + (k.custom ? ':' + enc(k.title) : '');
     });
     if (p.length) parts.push('p=' + p.join(','));
-    const d = packBits(PATH[key].map(function (r) { return !!done[r.id]; }));
+    const d = packBits(bookRows(key).map(function (r) { return !!done[r.id]; }));
     if (d) parts.push('d=' + d);
     return parts;
   }
   function customLink(plan) {
     const tdeg = plan.tpl ? DEG[plan.tpl.split('|')[0]] : null;
-    const tpl = plan.tpl ? templateSlots(plan.tpl, false) : [];
+    const rows = plan.tpl ? linkRows(plan.tpl) : [];
+    const tpl = rows.map(asSlot);
     const tIdx = {};
     tpl.forEach(function (t, i) { tIdx[t.o] = i; });
     const parts = ['my'];
-    if (tdeg) parts.push('tp=' + linkKey(plan.tpl));
+    if (tdeg) parts.push('tp=' + linkKey(plan.tpl), 'v=2');
     if (plan.name !== (tdeg ? tdeg.title : '')) parts.push('n=' + enc(plan.name));
     if (plan.code !== (tdeg ? tdeg.code : '')) parts.push('k=' + enc(plan.code));
     if (!tdeg || plan.cp !== tdeg.cp) parts.push('cp=' + plan.cp);
@@ -666,18 +694,17 @@
     if ((plan.skip || []).length) parts.push('sk=' + plan.skip.map(function (k) { return k.code ? linkCode(k.code) : k.o && tIdx[k.o] != null ? 'o' + tIdx[k.o] : ''; }).join(','));
     const nk = Object.keys(plan.notes || {});
     if (nk.length) parts.push('nt=' + nk.map(function (k) { return k + ':' + enc(plan.notes[k]); }).join(','));
-    if (plan.need.length) parts.push('nd=' + needLink(plan.need, tIdx, plan.tpl));
+    if (plan.need.length) parts.push('nd=' + needLink(plan.need, tIdx, rowNeeds(rows)));
     return parts;
   }
   // What a pathway row still needed looks like, which is how most of an imported plan's list reads: these travel in a
   // link as the row's number, and anything else in full as n<code>:<cp>:<row>:<session>:<pre-2027 code>.
-  function rowNeeds(tpl) {
-    return guideSlots(tpl, {}, {}, '2027').map(function (s) {
+  function rowNeeds(rows) {
+    return rows.map(function (s) {
       return { code: s.pending ? '' : s.code, was: '', cp: s.cp, o: s.id, sess: s.pending ? (s.kind === 'inline' ? runsIn(s.raw.options.map(function (x) { return x.code; })) : '') : s.session };
     });
   }
-  function needLink(need, tIdx, tpl) {
-    const base = tpl ? rowNeeds(tpl) : [];
+  function needLink(need, tIdx, base) {
     const items = [];
     let run = null;
     const flush = function () { if (run) items.push(run[0] === run[1] ? String(run[0]) : run[0] + '-' + run[1]); run = null; };
@@ -701,8 +728,7 @@
     });
     return runs.map(function (r) { return r.n > 1 ? r.it + '*' + r.n : r.it; }).join(',');
   }
-  function needFromLink(text, tpl) {
-    const base = tpl ? rowNeeds(tpl) : [];
+  function needFromLink(text, base) {
     const code = function (s) { const typed = dec(s || ''); return normCode(typed) || typed; };
     const out = [];
     (text ? text.split(',') : []).forEach(function (item) {
@@ -780,13 +806,14 @@
       if (known) picks[raw.id] = { code: code, title: known.title, list: !!EXTRA_BY_CODE[code] };
     });
     const bits = unpackBits(f.d || '', PATH[key].length);
-    return { picks: sanitisePicks(key, picks), done: sanitiseDone(key, PATH[key].filter(function (r, i) { return bits[i]; }).map(function (r) { return r.id; })) };
+    return { picks: sanitisePicks(key, picks), done: sanitiseDone(key, bookRows(key).filter(function (r, i) { return bits[i]; }).map(function (r) { return r.id; })) };
   }
   function customFromLink(f) {
     const tpl = keyFromLink(f.tp);
     if (f.tp && !PATH[tpl]) return null;
     const tdeg = tpl ? DEG[tpl.split('|')[0]] : null;
-    const base = tpl ? templateSlots(tpl, false) : [];
+    const rows = tpl ? linkRows(tpl, f.v !== '2') : [];
+    const base = rows.map(asSlot);
     const slots = [];
     (f.s ? f.s.split(',') : []).forEach(function (item) {
       const rep = /^(.*)\*(\d+)$/.exec(item);
@@ -809,7 +836,7 @@
       name: 'n' in f ? dec(f.n) : tdeg ? tdeg.title : '',
       code: 'k' in f ? dec(f.k) : tdeg ? tdeg.code : '',
       cp: f.cp ? +f.cp : tdeg ? tdeg.cp : 10, tpl: tpl, start: +f.st || 0, byBook: f.sb === true, pace: +f.pc || 0, cohort: f.co === 'p' ? 'pre2027' : f.co === 'n' ? '2027' : '',
-      years: +f.yr || 0, need: needFromLink(typeof f.nd === 'string' ? f.nd : '', tpl), slots: slots,
+      years: +f.yr || 0, need: needFromLink(typeof f.nd === 'string' ? f.nd : '', rowNeeds(rows)), slots: slots,
       loads: (typeof f.ld === 'string' ? f.ld.split(',') : []).reduce(function (o, it) { const v = it.split('.'); o[v[0]] = +v[1]; return o; }, {}),
       skip: (typeof f.sk === 'string' ? f.sk.split(',') : []).map(function (it) { const m = /^o(\d+)$/.exec(it); const typed = dec(it); return m ? { code: '', o: base[+m[1]] ? base[+m[1]].o : '' } : { code: normCode(typed) || typed, o: '' }; }),
       notes: (typeof f.nt === 'string' ? f.nt.split(',') : []).reduce(function (o, it) { const i = it.indexOf(':'); if (i > 0) o[it.slice(0, i)] = dec(it.slice(i + 1)); return o; }, {}),
@@ -825,7 +852,7 @@
       if (segs[0] === 'ed' && c.tpl) {
         // an edited WSLSA pathway opens as that pathway, in place of any copy of it already here
         const d = c.tpl.split('|')[0];
-        state.edits[c.tpl] = c;
+        state.edits[c.tpl] = sanitiseEdit(c, c.tpl);
         state.mode = 'guide';
         state.degree = d;
         state.majorFor[d] = c.tpl;
@@ -931,7 +958,7 @@
   function placeholder(raw) {
     if (raw.kind === 'llb') return 'LLB Alternate subject';
     if (raw.kind === 'pool') return 'Choose: ' + cleanPoolTitle(raw.title);
-    if (raw.kind === 'elective') return ownChoice(raw) ? raw.title : 'Elective (any WSU subject)';
+    if (raw.kind === 'elective') return ownChoice(raw) ? raw.title : 'Non-law elective (your choice)';
     if (raw.kind === 'inline') return 'Choose one of the options below';
     return raw.title;
   }
@@ -1005,7 +1032,7 @@
   // Alternates: eight of them, as the degree had before three core subjects were added in 2027. Every row keeps its id and
   // its order, so a student's choices and ticks stay with it when they change Handbook.
   const PRE_PATHS = {};
-  function prePath(key) {
+  function preOrder(key) {
     if (PRE_PATHS[key]) return PRE_PATHS[key];
     const rows = PATH[key];
     const deg = DEG[key.split('|')[0]];
@@ -1048,35 +1075,6 @@
       put[early.x.r.id] = put[early.core.r.id];
       put[early.core.r.id] = spot;
     }
-    // Where a pathway has fewer law places in a session than the University's sequence, a subject can be pushed as late as
-    // one that needs it. What the University has in time is kept in time, by trading places within the same session type.
-    const lateFor = function () {
-      return named.filter(function (x) {
-        return (REQ_GROUPS[x.code] || []).some(function (g) {
-          const have = named.filter(function (n) { return n !== x && (g.any.indexOf(n.code) >= 0 || g.any.indexOf(n.r.code) >= 0); });
-          const inTime = function (k) { return have.some(function (n) { return g.same ? k(n) <= k(x) : k(n) < k(x); }); };
-          return !g.added && inTime(function (n) { return n.want.k; }) && !inTime(function (n) { return put[n.r.id].k; });
-        });
-      }).length;
-    };
-    const law = named.concat(alts);
-    const trade = function (a, b) { const at = put[a.r.id]; put[a.r.id] = put[b.r.id]; put[b.r.id] = at; };
-    for (let late = lateFor(); late;) {
-      let best = null;
-      law.forEach(function (a, i) {
-        law.slice(i + 1).forEach(function (b) {
-          if (put[a.r.id].k === put[b.r.id].k || put[a.r.id].k % 3 !== put[b.r.id].k % 3) return;
-          trade(a, b);
-          const left = lateFor();
-          const far = named.reduce(function (t, n) { return t + Math.abs(put[n.r.id].k - n.want.k); }, 0);
-          if (left < late && !alts.some(function (x) { return put[x.r.id].year <= 2; }) && (!best || left < best.left || (left === best.left && far < best.far))) best = { a: a, b: b, left: left, far: far };
-          trade(a, b);
-        });
-      });
-      if (!best) break;
-      trade(best.a, best.b);
-      late = best.left;
-    }
     return (PRE_PATHS[key] = rows.map(function (r) {
       const at = put[r.id];
       if (!at) return r;
@@ -1086,7 +1084,29 @@
       return Object.assign({}, r, moved, at.session !== r.session && r.kind === 'fixed' ? { offered: sessionValue(GLOBAL_BY_CODE[r.code] || { autumn: '', spring: '' }, at.session) } : null);
     }));
   }
-  function pathRows(key, cohort) { return cohort === 'pre2027' ? prePath(key) : PATH[key]; }
+  // The same for a student who started in the given year. A pre-2027 subject past its final offering by the year it sits in
+  // is the 2027 subject that replaces it, and when that one runs in the other session only, the two trade places with an LLB
+  // Alternate of that year.
+  function settleLate(rows, began, yearOf) {
+    let out = rows;
+    rows.forEach(function (r) {
+      const gone = r.kind === 'fixed' && LEGACY_OF[r.code] && codeFor(r.code, 'pre2027', began + yearOf(r) - 1, true) === r.code;
+      const runs = gone ? offeredIn(r.code) : '';
+      const other = runs && runs !== r.session ? out.find(function (x) { return x.kind === 'llb' && x.year === r.year && x.session === runs; }) : null;
+      if (!other) return;
+      out = out.map(function (x) {
+        return x === other ? Object.assign({}, x, { session: r.session, slot: r.slot })
+          : x.id === r.id ? Object.assign({}, x, { session: runs, slot: other.slot, offered: sessionValue(GLOBAL_BY_CODE[r.code], runs) }) : x;
+      });
+    });
+    return out;
+  }
+  const PRE_FROM = {};
+  function prePath(key, began) {
+    const at = key + ' ' + began;
+    return PRE_FROM[at] || (PRE_FROM[at] = settleLate(preOrder(key), began, function (r) { return r.year; }));
+  }
+  function pathRows(key, cohort, start) { return cohort === 'pre2027' ? prePath(key, startedBefore(start) ? start : state.began) : PATH[key]; }
   // Which half of a full-time session each row falls in when it is studied part-time, at up to 20 CP a half
   function partTimeHalf(rows) {
     const groups = {};
@@ -1107,14 +1127,17 @@
     const deg = DEG[key.split('|')[0]];
     const opt = OPT[key];
     if (cohort !== 'pre2027') return PATH[key].map(function (raw) { return resolveSlot(raw, deg, opt, picks, done); });
-    const rows = prePath(key);
-    const second = state.load === 'PT' ? partTimeHalf(rows) : null;
+    let rows = prePath(key, state.began);
+    let second = state.load === 'PT' ? partTimeHalf(rows) : null;
+    const yearOf = function (r) { return second ? r.year * 2 - (second[r.id] ? 0 : 1) : r.year; };
+    // the part-time view runs later, so more of the subjects are past their final offering by then
+    if (second) { rows = settleLate(rows, state.began, yearOf); second = partTimeHalf(rows); }
     return rows.map(function (raw) {
-      const year = second ? raw.year * 2 - (second[raw.id] ? 0 : 1) : raw.year;
+      const year = yearOf(raw);
       const code = raw.kind === 'fixed' ? codeFor(raw.code, cohort, state.began + year - 1, true) : raw.code;
       const old = code !== raw.code;
       const s = resolveSlot(old ? Object.assign({}, raw, { code: code, title: LEGACY[code], offered: '' }) : raw, deg, opt, picks, done);
-      if (old) { s.legacy = true; s.offer = null; s.twin = raw; }
+      if (old) { s.legacy = true; s.offer = offerFor(deg, code, raw.session); s.twin = raw; }
       if (raw.newCore) { s.stand = PATH[key].find(function (r) { return r.kind === 'llb'; }); s.newCore = raw.newCore; }
       return s;
     });
@@ -1198,7 +1221,7 @@
     const tctx = { deg: ctx.tdeg || BLANK_DEG, custom: false, slots: tslots };
     const listOf = function (o) {
       const s = o ? tslots.find(function (x) { return (x.stand ? x.stand.id : x.id) === o && x.pending; }) : null;
-      return s ? choiceList(tctx, s, true).codes : null;
+      return s ? choiceList(tctx, s, true) : null;
     };
     const open = plan.start ? firstOpenIdx(plan.start) : 0;
     let reqs;
@@ -1209,7 +1232,7 @@
       pool = ctx.slots.filter(function (s) { return orderIdx(s.year, s.session) >= open; });
     } else {
       reqs = tslots.map(function (s) {
-        if (s.pending) return { code: '', cp: s.cp, o: s.stand ? s.stand.id : s.id, sess: s.kind === 'inline' ? runsIn(s.raw.options.map(function (x) { return x.code; })) : '', type: 'choice', list: choiceList(tctx, s, true).codes };
+        if (s.pending) return { code: '', cp: s.cp, o: s.stand ? s.stand.id : s.id, sess: s.kind === 'inline' ? runsIn(s.raw.options.map(function (x) { return x.code; })) : '', type: 'choice', list: choiceList(tctx, s, true) };
         return { code: s.code, cp: s.cp, o: s.id, sess: s.session, type: s.kind === 'fixed' ? 'code' : 'slot' };
       });
       pool = ctx.slots;
@@ -1252,9 +1275,9 @@
       if (s) { used[s.id] = 1; r.by = s; }
     });
     const choices = reqs.filter(function (r) { return !r.by && r.type === 'choice'; });
-    const size = function (r) { return r.list ? Object.keys(r.list).length : Infinity; };
+    const size = function (r) { return r.list && !r.list.any ? Object.keys(r.list.codes).length : Infinity; };
     pool.filter(function (x) { return !used[x.id] && !x.pending; }).map(function (x) {
-      return { x: x, fits: choices.filter(function (r) { return !r.list || (r.list[x.code] && x.orig !== CORE_LAW); }).sort(function (a, b) { return size(a) - size(b); }) };
+      return { x: x, fits: choices.filter(function (r) { return !r.list || (takes(r.list, x.code) && x.orig !== CORE_LAW); }).sort(function (a, b) { return size(a) - size(b); }) };
     }).filter(function (m) { return m.fits.length; }).sort(function (a, b) { return a.fits.length - b.fits.length; }).forEach(function (m) {
       const r = m.fits.find(function (q) { return !q.by; });
       if (r) { r.by = m.x; used[m.x.id] = 1; }
@@ -1286,7 +1309,8 @@
     let firstK = Infinity;
     order.forEach(function (r) {
       const fits = function (k, strict) {
-        if (PLAN_SESSIONS[k % 3] === 'Summer' || (r.sess && PLAN_SESSIONS[k % 3] !== r.sess) || (load[k] || 0) + r.cp > sessionCap(plan, k)) return false;
+        const sess = needSession(r, cohortOf(plan), plan.start, k);
+        if (PLAN_SESSIONS[k % 3] === 'Summer' || (sess && PLAN_SESSIONS[k % 3] !== sess) || (load[k] || 0) + r.cp > sessionCap(plan, k)) return false;
         return !strict || !r.code || paceReady(r.code, k, placedAt, inPlan);
       };
       let k = open;
@@ -1303,7 +1327,7 @@
         if (c !== r.code) { r.was = LEGACY_EQUIVALENTS[r.code] ? r.code : ''; r.code = c; }
       }
       r.kind = r.code ? (/^LAWS /.test(r.code) ? 'law' : 'core') : !rows[r.o] ? 'open' : rows[r.o].kind === 'llb' ? 'llb' : rows[r.o].kind === 'elective' ? 'elective' : 'choice';
-      r.label = r.code ? (GLOBAL_BY_CODE[r.code] || EXTRA_BY_CODE[r.code] || { title: r.code }).title : r.kind === 'llb' ? 'LLB Alternate' : r.kind === 'elective' ? 'Elective (any WSU subject)' : r.kind === 'choice' ? 'Choice: ' + cleanPoolTitle(rows[r.o].title) : 'Any subject';
+      r.label = r.code ? (GLOBAL_BY_CODE[r.code] || EXTRA_BY_CODE[r.code] || { title: r.code }).title : r.kind === 'llb' ? 'LLB Alternate' : r.kind === 'elective' ? placeholder(rows[r.o]) : r.kind === 'choice' ? 'Choice: ' + cleanPoolTitle(rows[r.o].title) : 'Any subject';
       lastK = Math.max(lastK, k);
       firstK = Math.min(firstK, k);
     });
@@ -1450,7 +1474,7 @@
         s.offer = offerFor(deg, x.code, x.s);
         const io = orig && orig.kind === 'inline' ? orig.options.find(function (o) { return o.code === x.code; }) : null;
         if (io && io.tbcFlag && s.offer) { s.offer.tbc = true; s.tbcFlag = true; }
-      } else if (LEGACY[x.code]) { s.title = LEGACY[x.code]; s.legacy = true; }
+      } else if (LEGACY[x.code]) { s.title = LEGACY[x.code]; s.legacy = true; s.offer = offerFor(deg, x.code, x.s); }
       else if (EXTRA_BY_CODE[x.code]) { s.title = EXTRA_BY_CODE[x.code].title; s.listSubject = true; }
       else { s.title = x.title; s.custom = true; }
       if (twin) s.twin = orig;
@@ -1505,10 +1529,9 @@
   // With mine, it is the pathway as the student has it, in the structure it is shown in; without, the 2027 pathway.
   // A slot standing in for a core subject new in 2027 stays tied to that subject, so the 2027 structure can put it back.
   function templateSlots(key, mine) {
-    return guideSlots(key, mine ? state.picks[key] || {} : {}, mine ? state.done[key] || {} : {}, mine ? guideCohort(key) : '2027').map(function (s) {
-      return { y: s.year, s: s.session, code: s.pending ? '' : s.code, title: s.custom ? s.title : '', cp: s.cp, o: s.id, done: s.done };
-    });
+    return guideSlots(key, mine ? state.picks[key] || {} : {}, mine ? state.done[key] || {} : {}, mine ? guideCohort(key) : '2027').map(asSlot);
   }
+  function asSlot(s) { return { y: s.year, s: s.session, code: s.pending ? '' : s.code, title: s.custom ? s.title : '', cp: s.cp, o: s.id, done: s.done }; }
   // The codes of the subjects still ahead, for the structure and the calendar year each sits in.
   function recoded(slots, cohort, start, open) {
     const held = {};
@@ -1521,13 +1544,14 @@
       return Object.assign({}, x, { code: to, title: '' });
     });
   }
-  // Slots still where their pathway puts them move to the sessions the other Handbook has them in. Ones the student has
-  // moved or completed stay, and nothing moves if a session would then carry more than it did.
-  function rehomed(tpl, slots, cohort) {
+  // Slots still where their pathway puts them move to the sessions it has them in under the other Handbook or for another
+  // start year. Ones the student has moved or completed stay, and nothing moves if a session would then carry more than it
+  // did.
+  function rehomed(slots, before, after) {
     const from = {};
     const to = {};
-    pathRows(tpl, cohort === 'pre2027' ? '2027' : 'pre2027').forEach(function (r) { from[r.id] = r; });
-    pathRows(tpl, cohort).forEach(function (r) { to[r.id] = r; });
+    before.forEach(function (r) { from[r.id] = r; });
+    after.forEach(function (r) { to[r.id] = r; });
     const load = function (list) { const m = {}; list.forEach(function (x) { const k = orderIdx(x.y, x.s); m[k] = (m[k] || 0) + x.cp; }); return m; };
     const out = slots.map(function (x) {
       const a = from[x.o];
@@ -1557,7 +1581,7 @@
   // To the 2027 structure: each of those slots still open takes its core subject back, one holding an LLB Alternate keeps
   // it as an LLB Alternate slot, and while the plan has more LLB Alternate slots than the pathway, an open one becomes
   // each core subject still missing: where the pathway has it, else the latest in a session of the kind it runs in.
-  function restructure(tpl, slots, cohort, start, byBook) {
+  function restructure(tpl, slots, cohort, start, byBook, was) {
     const t = structureRows(tpl);
     const pre = cohort === 'pre2027';
     const open = start && !byBook ? firstOpenIdx(start) : 0;
@@ -1565,7 +1589,7 @@
     const held = {};
     slots.forEach(function (x) { if (x.code) held[x.code] = 1; });
     // a subject still ahead goes by the code a student enrols in that year
-    const out = recoded(start && !byBook ? slots : rehomed(tpl, slots, cohort), cohort, start, open);
+    const out = recoded(start && !byBook ? slots : rehomed(slots, pathRows(tpl, pre ? '2027' : 'pre2027', was), pathRows(tpl, cohort, start)), cohort, start, open);
     out.forEach(function (x) { if (x.code) held[x.code] = 1; });
     if (!t.llb.length) return out;
     if (pre) {
@@ -1575,7 +1599,9 @@
     }
     out.forEach(function (x, i) {
       const r = t.rows[x.o];
-      if (!isNewCore(r) || x.code === r.code || kept(x)) return;
+      if (!isNewCore(r) || x.code === r.code) return;
+      // an LLB Alternate already studied in one of these places stays there, and counts as one of the LLB Alternates
+      if (kept(x)) { if (t.alt[x.code]) out[i] = Object.assign({}, x, { o: t.llb[0].id }); return; }
       if (!x.code && !held[r.code]) { held[r.code] = 1; out[i] = Object.assign({}, x, { code: r.code, title: '', cp: r.cp }); }
       else if (!x.code || t.alt[x.code]) out[i] = Object.assign({}, x, { o: t.llb[0].id });
     });
@@ -1659,7 +1685,7 @@
     return ids.some(function (id) { return id !== slotId; });
   }
   function poolEntries(ctx, raw) {
-    const comps = raw.kind === 'elective' ? [ctx.deg.llbComponent] : raw.pool;
+    const comps = ownChoice(raw) ? [] : raw.kind === 'elective' ? [ctx.deg.llbComponent] : raw.pool;
     const seen = {};
     const out = [];
     comps.forEach(function (comp) {
@@ -1765,7 +1791,7 @@
     const pairs = outOfOrder(ctx, places).filter(function (p) { return places[p.s.id] >= begun; });
     if (!pairs.length) return pairs;
     const home = {};
-    if (ctx.plan.tpl) pathRows(ctx.plan.tpl, cohortOf(ctx.plan)).forEach(function (r) { home[r.id] = orderIdx(r.year, r.session); });
+    if (ctx.plan.tpl) pathRows(ctx.plan.tpl, cohortOf(ctx.plan), ctx.plan.start).forEach(function (r) { home[r.id] = orderIdx(r.year, r.session); });
     const homeOf = function (s) { return s.orig ? home[s.orig.id] : null; };
     return pairs.map(function (p) {
       const from = homeOf(p.s);
@@ -1915,8 +1941,8 @@
     const deg = ctx.deg;
     if (!o.groupLetter) {
       return deg.fixedStructure
-        ? '<b>One starting pathway.</b> ' + deg.code + ' has one structure, so one Autumn/Spring sequence is a starting point for every student, and you can still move or change any subject in it.' + (deg.majorNote ? ' ' + esc(deg.majorNote) + '.' : '')
-        : '<b>One starting pathway.</b> One Autumn/Spring sequence fits all ' + plural(deg.options.length, (o.majorKind === 'Minor' ? 'minor' : 'major')) + ' in ' + deg.code + ' against the published 2027 offerings; only the ' + (o.majorKind === 'Minor' ? 'minor' : 'major') + ' subjects change.';
+        ? '<b>One starting pathway.</b> ' + esc(deg.code) + ' has one structure, so one Autumn/Spring sequence is a starting point for every student, and you can still move or change any subject in it.' + (deg.majorNote ? ' ' + esc(deg.majorNote) + '.' : '') + rhythmText(ctx)
+        : '<b>One starting pathway.</b> One Autumn/Spring sequence fits all ' + plural(deg.options.length, (o.majorKind === 'Minor' ? 'minor' : 'major')) + ' in ' + esc(deg.code) + ' against the published 2027 offerings; only the ' + (o.majorKind === 'Minor' ? 'minor' : 'major') + ' subjects change.' + rhythmText(ctx);
     }
     const kind = (o.majorKind || 'major').toLowerCase().replace('testamur ', '');
     const d = groupDiff(ctx);
@@ -1927,7 +1953,24 @@
         ? ' Compared with Pathway ' + d.other + ', the core law and non-law subjects move in ' + d.diffs.map(function (k) { return 'Y' + k; }).join(', ') + ' to make room for ' + kind + ' subjects in the sessions they run.'
         : ' Core law and non-law subjects sit in the same sessions as Pathway ' + d.other + '; only the ' + kind + ' and choice slots move.';
     }
-    return '<b>Why Pathway ' + o.groupLetter + '?</b> ' + deg.code + ' needs ' + deg.pathwayGroups + ' starting pathways so every ' + kind + ' fits the published Autumn/Spring offerings. Pathway ' + o.groupLetter + ' is used for ' + shared + '.' + diffText;
+    return '<b>Why Pathway ' + o.groupLetter + '?</b> ' + esc(deg.code) + ' needs ' + deg.pathwayGroups + ' starting pathways so every ' + kind + ' fits the published Autumn/Spring offerings. Pathway ' + o.groupLetter + ' is used for ' + shared + '.' + diffText + rhythmText(ctx);
+  }
+  // how the law subjects are spread over the years. The pre-2027 structure has other law subjects in some of those places.
+  function rhythmText(ctx) { return ctxCohort(ctx) === 'pre2027' ? '' : ' ' + esc(RAW.rhythms[ctx.opt.rhythm]); }
+  // An edited copy made before the pathways took the recommended order still has the earlier one. It is the student's own,
+  // so it stays, with the way to the recommended order beside it.
+  function hasEarlierOrder(plan) {
+    const rows = {};
+    PATH[plan.tpl].forEach(function (r) { rows[r.id] = r; });
+    let was = 0;
+    let now = 0;
+    plan.slots.forEach(function (x) {
+      const r = rows[x.o];
+      if (!r || r.id.slice(0, 2) === r.year + SESS_LETTER[r.session]) return;
+      const at = x.y + SESS_LETTER[x.s];
+      if (at === r.id.slice(0, 2)) was++; else if (at === r.year + SESS_LETTER[r.session]) now++;
+    });
+    return was > now;
   }
 
   function customWhy(ctx) {
@@ -1997,9 +2040,10 @@
       document.title = 'WSLSA Degree Explorer · ' + (ctx.plan.code ? ctx.plan.code + ' ' : '') + d.title + ' (custom)';
       return;
     }
-    $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + d.code + '</span>' +
+    $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + esc(d.code) + '</span>' +
       '<span class="hero-pill pbadge">' + (o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single pathway') + '</span>' +
       (ctx.edit ? '<span class="hero-pill pbadge-edit" title="Your changes to this pathway are kept in this browser. Reset to default sequence in Plan tools puts the original order back.">Edited by you</span>' : '') +
+      (ctx.edit && ctxCohort(ctx) !== 'pre2027' && hasEarlierOrder(ctx.plan) ? '<button type="button" class="hero-pill pbadge-pre" data-action="reset-sequence" title="The recommended order of this pathway has changed since you edited it. Press to use the new one with your ticks and choices kept, and Undo brings yours back.">Use the new recommended order</button>' : '') +
       (ctxCohort(ctx) === 'pre2027' ? '<button type="button" class="hero-pill pbadge-pre" data-action="pre-tab" title="' + esc(COHORT_LABEL.pre2027) + '. Press to see the University\'s pre-2027 sequence.">Pre-2027 structure</button>' : '') + heroPills(ctx) + why('Why this pathway?');
     document.title = 'WSLSA Degree Explorer · ' + d.code + ' ' + d.title + (ctx.edit ? ' (edited)' : '');
   }
@@ -2468,10 +2512,29 @@
       '</div></details>');
   }
 
+  function openTip(row) { return row && row.kind === 'elective' && !ownChoice(row) ? 'The pathway keeps electives for subjects outside law, and any WSU subject counts' : 'Choose a subject for this slot'; }
   function selectLabel(s) {
     if (s.kind === 'llb') return 'Select LLB Alternate';
     if (s.kind === 'elective') return ownChoice(s.raw) ? 'Select ' + s.raw.type + ' Subject' : 'Select Elective';
     return 'Select Subject';
+  }
+  // The LLB Alternate the recommended pathway suggests for a slot, for as long as the plan does not have it. The pre-2027
+  // structure has eight LLB Alternates of its own, so nothing is suggested there.
+  function suggestionOf(ctx, s) {
+    const row = ctx.custom ? s.orig : s.raw;
+    const code = row && row.kind === 'llb' && ctxCohort(ctx) !== 'pre2027' ? row.suggest : '';
+    return code && !ctx.used[code] ? ctx.deg.byCode[code] || null : null;
+  }
+  // what to know before planning on a suggested subject in a session it is not published for
+  function onlyElsewhere(code, session) { return code + ' is published for ' + (session === 'Autumn' ? 'Spring' : 'Autumn') + ' only so far, so check the Handbook before you plan on it here.'; }
+  function suggestHTML(s, ctx) {
+    const e = s.pending ? suggestionOf(ctx, s) : null;
+    if (!e) return '';
+    const off = offerFor(ctx.deg, e.code, s.session);
+    const away = !!off && off.none;
+    const tip = 'Put the subject the recommended pathway suggests in this slot. ' + (away ? onlyElsewhere(e.code, s.session) : off && off.codes.length ? 'Offered ' + s.session + ': ' + off.codes.join(' ') : 'Check its sessions in the Handbook.');
+    return '<div class="subj-suggest"><button type="button" class="inline-opt" data-action="suggested" data-slot="' + s.id + '" title="' + esc(tip) + '"><span class="io-lead">Suggested</span>' +
+      '<span class="io-code" translate="no">' + esc(e.code) + '</span><span class="io-title">' + esc(e.title) + '</span>' + (away ? '<span class="io-note">' + (s.session === 'Autumn' ? 'Spring' : 'Autumn') + ' only so far</span>' : '') + '</button></div>';
   }
   // The pools a subject can count towards in a plan, when its degree lists it in more than one (LAWS 3067 in 2785 is both
   // an Alternate Accounting subject and an LLB Alternate): the pathway rows of each kind of choice that lists it.
@@ -2566,7 +2629,7 @@
     // a session that has begun shows no 2027 offering: what ran then is not what the 2027 data lists
     if (ctx && orderIdx(s.year, s.session) < ctxBegun(ctx)) return '';
     if (s.session === 'Summer') return '<span class="muted small" title="Only Autumn and Spring sessions are listed here">Check Handbook</span>';
-    if (s.legacy) return '<span class="muted small" title="A pre-2027 subject: its 2027 sessions are not listed here">Check Handbook</span>';
+    if (s.legacy && !s.offer) return '<span class="muted small" title="A pre-2027 subject: its 2027 sessions are not listed here">Check Handbook</span>';
     if (s.listSubject) return '<span class="muted small" title="The WSU subject list has no session or campus data">Check Handbook</span>';
     return pillsFor(s.offer);
   }
@@ -2619,9 +2682,9 @@
     // an open slot's one call to action; what the slot takes is in its title, and in full when the pointer rests on the button
     let choose = '';
     if (s.pending && (s.kind === 'llb' || s.kind === 'pool' || s.kind === 'elective')) {
-      choose = '<button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + (s.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : 'Choose a subject for this slot') + '">' + selectLabel(s) + '</button>';
+      choose = '<button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + (s.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : openTip(s.raw)) + '">' + selectLabel(s) + '</button>';
     } else if (s.pending && s.kind === 'cslot') {
-      const tip = s.session === 'Summer' ? 'Choose a subject, or bring one forward from later in your plan' : s.raw.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : s.raw.kind === 'inline' ? 'Template options: ' + s.raw.options.map(function (o) { return o.code + ' ' + o.title; }).join(' or ') : 'Choose a subject for this slot';
+      const tip = s.session === 'Summer' ? 'Choose a subject, or bring one forward from later in your plan' : s.raw.kind === 'llb' ? 'Any LLB Alternate offered in ' + s.session + ' 2027' : s.raw.kind === 'inline' ? 'Template options: ' + s.raw.options.map(function (o) { return o.code + ' ' + o.title; }).join(' or ') : openTip(s.orig);
       choose = '<button type="button" class="select-btn" data-action="picker-open" data-slot="' + s.id + '" title="' + esc(tip) + '">' + (s.raw.kind === 'llb' ? 'Select LLB Alternate' : ownChoice(s.orig) ? 'Select ' + s.orig.type + ' Subject' : 'Choose subject') + '</button>';
     }
     const tools = slotTools(s, ctx);
@@ -2632,7 +2695,7 @@
       '<span class="code-pill"' + noTr(s) + '>' + esc(codeTxt) + '</span>' +
       '<div class="subj-main"><div class="subj-title">' + esc(s.title) + '</div><div class="subj-meta">' + slotMeta(s, ctx) + '</div>' + body + '</div>' +
       '<div class="subj-side">' + (choose || '<span class="pills">' + slotOffer(s, ctx) + '</span>') + '</div>' +
-      (tools ? '<button type="button" class="subj-more" data-action="card-tools" data-slot="' + s.id + '" aria-expanded="' + open + '" aria-controls="tools-' + s.id + '" aria-label="' + (open ? 'Close the tools for ' : 'Edit ') + esc(name) + '" title="Change, move or remove"><span aria-hidden="true"></span></button>' : '') +
+      (tools ? '<button type="button" class="subj-more" data-action="card-tools" data-slot="' + s.id + '" aria-expanded="' + open + '" aria-controls="tools-' + s.id + '" aria-label="' + (open ? 'Close the tools for ' : 'Edit ') + esc(name) + '" title="Change, move or remove"><span aria-hidden="true"></span></button>' : '') + suggestHTML(s, ctx) +
       '<div class="subj-edit" id="tools-' + s.id + '" role="group" aria-label="Tools for ' + esc(name) + '">' + tools + '</div></div>';
   }
 
@@ -2701,7 +2764,7 @@
     if (!key) return [];
     const out = [];
     const seen = {};
-    PATH[key].forEach(function (r) {
+    bookRows(key).forEach(function (r) {
       const label = kindLabel(r);
       if (!label || seen[label]) return;
       seen[label] = 1;
@@ -3026,8 +3089,8 @@
         '<dl class="kv" style="margin-top:18px"><dt>Major / minor choices</dt><dd>' + esc(d.majorChoices) + ' · ' + plural(d.pathwayGroups, 'pathway group') + '</dd></dl>' +
         '<dl class="kv"><dt>Duration</dt><dd>' + fmt(d.ftYears) + ' years full-time · ' + fmt(d.ptYears) + ' years part-time</dd></dl>' +
         courseFacts(ctx) + '</div>' +
-        '<div><h3 class="panel-h">How the pathway is built</h3><p class="small muted" style="margin-top:0">' + esc(d.sheetIntro) + '</p>' +
-        '<h3 class="panel-h" style="margin-top:18px">Advisor notes for ' + d.code + '</h3>' +
+        '<div><h3 class="panel-h">How the pathway is built</h3><p class="small muted" style="margin-top:0">' + esc(d.sheetIntro) + rhythmText(ctx) + '</p>' +
+        '<h3 class="panel-h" style="margin-top:18px">Advisor notes for ' + esc(d.code) + '</h3>' +
         (d.advisorNotes.length ? '<ul class="src-list">' + d.advisorNotes.map(function (n) { return '<li>' + esc(n.text) + '</li>'; }).join('') + '</ul>' : '<p class="muted small">There are no advisor notes for this degree.</p>') +
         '<p class="small muted" style="margin-top:14px">Source: Western Sydney University Student Handbook 2027 (' + c.pathwayRows.toLocaleString('en-AU') + ' pathway slots, ' + c.catalogueRows.toLocaleString('en-AU') + ' catalogue rows across ' + c.degrees + ' degrees)' + (EXTRA.length ? ', plus ' + EXTRA.length.toLocaleString('en-AU') + ' more subjects from the WSU subject list for any-subject electives' : '') + '. Subjects with sessions TBC in this degree: ' + esc(d.tbcSubjects.join(', ')) + '.</p></div></div>';
     } else if (ui.tab === 'admission') {
@@ -3544,12 +3607,13 @@
   // of its own takes one with the pre-2027 structure, and gives it back with the 2027 one.
   function movePlan(plan, cohort) {
     const pre = cohort === 'pre2027';
+    const was = plan.start;
     if (pre && !plan.start) { plan.start = state.began; plan.byBook = true; }
     else if (!pre && plan.byBook) { plan.start = 0; plan.byBook = false; }
     plan.cohort = cohort === startCohort(plan.start) ? '' : cohort;
     if (!plan.tpl) { plan.slots = recoded(plan.slots, cohort, plan.start, plan.start && !plan.byBook ? firstOpenIdx(plan.start) : 0); return; }
     // the plan's subjects and what it still needs both move to the structure
-    plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start, plan.byBook);
+    plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start, plan.byBook, was);
     plan.need = restructureNeed(plan, cohort);
   }
   function setCohort(cohort) {
@@ -3580,7 +3644,11 @@
     noteChange('set the start year to ' + year);
     state.began = year;
     const plan = editPlan();
-    if (plan && plan.byBook) { plan.start = year; plan.slots = recoded(plan.slots, 'pre2027', year, 0); }
+    if (plan && plan.byBook) {
+      const slots = plan.tpl ? rehomed(plan.slots, pathRows(plan.tpl, 'pre2027', plan.start), pathRows(plan.tpl, 'pre2027', year)) : plan.slots;
+      plan.start = year;
+      plan.slots = recoded(slots, 'pre2027', year, 0);
+    }
     ui.folded = null;
     renderMoving();
     toast('Your plan now starts in Autumn ' + year + '.', { action: 'undo', label: 'Undo' });
@@ -3990,16 +4058,18 @@
   // ======================================================================== auto-suggest open slots
   // A quick baseline, one click to undo: each open choice gets a subject from its own list that runs in
   // that session, at the student's campus or online, with its known prerequisites earlier in the plan and
-  // without adding a campus trip to the session. Anything without such a subject stays open.
+  // without adding a campus trip to the session. The subject the recommended pathway suggests for a slot comes first.
+  // Anything without such a subject stays open, and so does an elective, which is the student's to choose.
   function openChoices(ctx) {
     return ctx.slots.filter(function (s) { return s.pending && s.session !== 'Summer'; })
       .map(function (s) { return choiceList(ctx, s); })
-      .filter(function (c) { return c.rank != null && Object.keys(c.codes).length; })
+      .filter(function (c) { return c.rank != null && !c.any && Object.keys(c.codes).length; })
       .sort(function (a, b) { return a.rank - b.rank || a.at - b.at || a.s.raw.slot - b.s.raw.slot; });
   }
+  function yoursToChoose(ctx) { return ctx.slots.filter(function (s) { return s.pending && choiceList(ctx, s).any; }).length; }
   function suggestItem(ctx) {
     const any = openChoices(ctx).length;
-    return '<button type="button" class="tbtn pop-item" data-action="suggest"' + (any ? '' : ' disabled') + ' title="' + (any ? 'Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') : 'No open slots to fill') + '">Auto-fill open slots</button>';
+    return '<button type="button" class="tbtn pop-item" data-action="suggest"' + (any ? '' : ' disabled') + ' title="' + (any ? 'Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') : yoursToChoose(ctx) ? 'What is still open is yours to choose' : 'No open slots to fill') + '">Auto-fill open slots</button>';
   }
   function prereqsMet(code, idx, ctx, placed) {
     const rule = ruleOf(code);
@@ -4031,6 +4101,8 @@
     const planned = Object.assign({}, placed);
     let count = 0;
     const open = openChoices(ctx);
+    const asked = {};
+    open.forEach(function (c) { const e = suggestionOf(ctx, c.s); if (e) asked[e.code] = c.s.id; });
     open.forEach(function (c) {
       const s = c.s;
       const k = orderIdx(s.year, s.session);
@@ -4047,7 +4119,7 @@
           const cover = fewestCampuses(needs[k].concat([off.codes]));
           if (cover && cover.areas > 1 && (!fewestCampuses(needs[k]) || cover.areas > fewestCampuses(needs[k]).areas)) return;
         }
-        const score = (state.campus ? (here ? 0 : 1000) : (online ? 0 : 1000)) + (off.y2026 ? 100 : 0) + (+code.charAt(5) || 9);
+        const score = (state.campus ? (here ? 0 : 1000) : (online ? 0 : 1000)) + (off.y2026 ? 100 : 0) + (+code.charAt(5) || 9) + (!asked[code] ? 0 : asked[code] === s.id ? -5000 : 500);
         if (!best || score < best.score || (score === best.score && code < best.code)) best = { code: code, score: score, off: off };
       });
       if (!best) return;
@@ -4063,7 +4135,8 @@
     noteChange('auto-suggested ' + plural(count, 'subject'));
     renderMoving();
     const left = open.length - count;
-    toast('Suggested ' + plural(count, 'subject') + (left ? ', ' + left + ' left open' : '') + '. A starting point only, so check them in the Handbook.', { action: 'undo', label: 'Undo' });
+    const yours = yoursToChoose(ctx);
+    toast('Suggested ' + plural(count, 'subject') + (left ? ', ' + left + ' left open' : '') + '.' + (yours ? ' The other ' + plural(yours, 'choice is', 'choices are') + ' yours to make.' : '') + ' A starting point only, so check them in the Handbook.', { action: 'undo', label: 'Undo' });
   }
 
   // ======================================================================== drag between sessions
@@ -4075,7 +4148,7 @@
     if (s.pending || !s.code) return '';
     if (sess === 'Summer') return 'Check Handbook for Summer';
     const code = codeIn(ctx, s, y);
-    if (s.listSubject || s.custom || LEGACY[code]) return 'Check Handbook';
+    if (s.listSubject || s.custom || (LEGACY[code] && !OLDER[code])) return 'Check Handbook';
     const off = offerFor(ctx.deg, code, sess);
     if (off && off.none) return 'Not offered in ' + sess;
     if (off && off.tbc) return sess + ' TBC';
@@ -4975,7 +5048,7 @@
   // The session types a subject can go in: those the data gives. A subject with nothing published
   // stays in the type it was planned for, and one the data does not list could go in either; both are flagged.
   function sessionsOf(deg, code, planned) {
-    const e = deg.byCode[code] || GLOBAL_BY_CODE[code];
+    const e = deg.byCode[code] || GLOBAL_BY_CODE[code] || OLDER[code];
     if (!e) return { list: SESSIONS, unsure: true };
     const list = SESSIONS.filter(function (sess) { return parseOffered(sessionValue(e, sess)).codes.length > 0; });
     if (list.length) return { list: list, unsure: false };
@@ -5015,6 +5088,15 @@
     };
     rows.forEach(put);
     return out;
+  }
+  // The year a re-paced plan starts in: the pre-2027 structure has no 2027 start
+  function paceStart(o) { return o.start >= START_YEAR && o.cohort === 'pre2027' ? state.began : o.start; }
+  // where a subject can go in a session of a re-paced plan, by the code it has in that year: a pre-2027 subject past its
+  // final offering is the 2027 subject that replaces it, with sessions of its own
+  function runsThen(deg, r, o, k) {
+    const start = paceStart(o);
+    const code = r.code ? codeFor(r.code, o.cohort, start + Math.floor(k / 3), startedBefore(start)) : '';
+    return code === r.code ? r.runs : sessionsOf(deg, code, r.slot.s);
   }
   // The sessions a student has set to a Leave of Absence, by their place in a plan that starts in the given year. Time off
   // is kept whatever a new load does to the rest.
@@ -5131,7 +5213,7 @@
       left = left.filter(function (r) {
         const used = loads[k] || 0;
         if (used && used + r.cp > o.load) return true;
-        if (r.runs.list.indexOf(sess) < 0) return true;
+        if (runsThen(deg, r, o, k).list.indexOf(sess) < 0) return true;
         if (keepOrder && !r.free && r.rank > lead + 1) return true;
         const met = paceReady(r.code, k, placedAt, inPlan);
         if (strict && !met) return true;
@@ -5154,6 +5236,7 @@
       fast.gain = studyNo(plainEnd) - studyNo(lastOf());
     }
     const end = lastOf();
+    todo.forEach(function (r) { if (r.k >= 0) r.runs = runsThen(deg, r, o, r.k); });
     return { rows: rows, todo: todo, first: first, loa: loa, off: Object.keys(off).map(Number).filter(function (k) { return k >= first && k < end; }), unplaced: left, forced: forced, fast: fast, converted: converted, restored: restored, dropped: dropped, finishK: end, finishLabel: end < 0 ? 'No subjects yet' : termName(o.start + Math.floor(end / 3), PLAN_SESSIONS[end % 3]) };
   }
   // Tries to clear the last session, twice at most: first into room already free, then LLB Alternates and
@@ -5178,7 +5261,7 @@
       const makeRoom = function (r) {
         for (let k = last - 1; k >= floor; k--) {
           const sess = PLAN_SESSIONS[k % 3];
-          if (sess === 'Summer' || r.runs.list.indexOf(sess) < 0 || !paceReady(r.code, k, tryAt, inPlan)) continue;
+          if (sess === 'Summer' || runsThen(deg, r, o, k).list.indexOf(sess) < 0 || !paceReady(r.code, k, tryAt, inPlan)) continue;
           const out = todo.find(function (x) { return at(x) === k && x.k !== last && summerOK(x) && x.cp === r.cp; });
           if (!out) continue;
           for (let u = last - 1; u >= floor; u--) {
@@ -5202,7 +5285,7 @@
           if (way === 'summer') {
             if (sess !== 'Summer' || !summerOK(r) || used + r.cp > SUMMER_CP) continue;
           } else {
-            if (sess === 'Summer' || r.runs.list.indexOf(sess) < 0) continue;
+            if (sess === 'Summer' || runsThen(deg, r, o, k).list.indexOf(sess) < 0) continue;
             if (used + r.cp > o.load + (way === 'extra' ? 10 : 0)) continue;
           }
           if (!paceReady(r.code, k, tryAt, inPlan)) continue;
@@ -5234,7 +5317,7 @@
     const slots = res.rows.slice().sort(function (a, b) { return a.k - b.k || a.order - b.order; }).map(function (r) {
       return Object.assign({}, r.slot, { y: Math.floor(r.k / 3) + 1, s: PLAN_SESSIONS[r.k % 3] });
     });
-    const start = o.start >= START_YEAR && o.cohort === 'pre2027' ? state.began : o.start;
+    const start = paceStart(o);
     const byBook = start < START_YEAR && (ctx.custom ? !!ctx.plan.byBook || !ctx.plan.start : true);
     // a re-paced plan runs at one load, so loads set by hand go, apart from time off; the student's notes stay with their sessions
     return sanitiseCustom(Object.assign(head, { loads: leaveSet(ctx, o.start), start: start === START_YEAR ? 0 : start, byBook: byBook, pace: o.load, cohort: o.cohort, slots: recoded(slots, o.cohort, start, byBook ? 0 : firstOpenIdx(start)), notes: ctx.custom ? ctx.plan.notes : {}, skip: ctx.custom ? ctx.plan.skip : [] }));
@@ -6123,12 +6206,13 @@
   function setMajor(newKey) {
     const prev = currentKey();
     state.majorFor[state.degree] = newKey;
-    // carry LLB alternate and elective picks into the new pathway where the same slot is still free
+    // carry LLB alternate and elective picks into the new pathway where it has the same kind of slot in the same place
     const prevPicks = state.picks[prev] || {};
     PATH[newKey].forEach(function (raw) {
-      const oldRaw = PATH[prev].find(function (r) { return r.id === raw.id; });
-      const p = prevPicks[raw.id];
-      if (!p || !oldRaw || oldRaw.kind !== raw.kind || (raw.kind !== 'llb' && raw.kind !== 'elective')) return;
+      if (raw.kind !== 'llb' && raw.kind !== 'elective') return;
+      const oldRaw = PATH[prev].find(function (r) { return r.kind === raw.kind && r.year === raw.year && r.session === raw.session && r.slot === raw.slot; });
+      const p = oldRaw && prevPicks[oldRaw.id];
+      if (!p) return;
       state.picks[newKey] = state.picks[newKey] || {};
       if (!state.picks[newKey][raw.id]) state.picks[newKey][raw.id] = p;
     });
@@ -6215,7 +6299,7 @@
     const others = [];
     ctx.slots.forEach(function (s) {
       if (!s.pending || s.done) return;
-      const listed = !!choiceList(ctx, s).codes[code];
+      const listed = takes(choiceList(ctx, s), code);
       if (ctx.custom) (listed ? named : others).push(s);
       else if (listed || s.kind === 'elective') named.push(s);
     });
@@ -6277,7 +6361,7 @@
   }
   function pickerTitle(s) {
     if (s.kind === 'llb') return 'Choose an LLB Alternate subject';
-    if (s.kind === 'elective') return 'Choose an elective';
+    if (s.kind === 'elective') return ownChoice(s.raw) ? 'Choose: ' + s.raw.title : 'Choose an elective';
     if (s.kind === 'option') return 'Swap this major option';
     return 'Choose: ' + cleanPoolTitle(s.raw.title);
   }
@@ -6365,14 +6449,17 @@
     }
     function listRow(e, badge) {
       const st = statusFor(e, badge);
-      const off = e.handbook ? offerFor(ctx.deg, e.code, s.session) : null;
+      const off = offerFor(ctx.deg, e.code, s.session);
       return '<button type="button" class="pick" data-action="pick" data-src="list" data-code="' + esc(e.code) + '"' + (st.clash ? ' disabled' : '') + (st.current ? ' aria-current="true"' : '') + '>' +
         '<span class="p-code" translate="no">' + hlCode(e.code, q) + '</span><span class="p-title">' + hl(e.title, q) + '</span>' +
         '<span class="p-side">' + (off ? '<span class="pills">' + pillsFor(off) + '</span>' : '<span class="muted small">Check Handbook</span>') + st.html + '</span>' +
         '<span class="p-meta"><span>' + esc(e.level) + '</span><span>' + (e.handbook ? '2027 Handbook data' : 'WSU subject list') + '</span>' + (off && off.none ? '<span>Not offered in ' + s.session + '</span>' : '') + '</span></button>';
     }
-    const notBest = function (i) { return (i.e || i).code !== bestCode; };
-    let html = '';
+    // the subject the recommended pathway suggests for this slot is pinned to the top until something is searched for
+    const want = q || p.level || p.area ? null : suggestionOf(ctx, s);
+    const pin = want ? groups.offered.concat(groups.tbc, groups.off).find(function (i) { return i.e.code === want.code; }) : null;
+    const notBest = function (i) { const c = (i.e || i).code; return c !== bestCode && (!pin || c !== pin.e.code); };
+    let html = pin ? pickPin(row(pin, false, 'Suggested'), pin, s.session) : '';
     if (best) {
       const badge = best.score >= 950 ? 'Exact match' : 'Best match';
       const otherSession = s.session === 'Autumn' ? 'Spring' : 'Autumn';
@@ -6382,18 +6469,24 @@
     const offered = groups.offered.filter(notBest);
     const tbc = groups.tbc.filter(notBest);
     const offeredHead = (s.kind === 'elective' ? 'LLB Alternates offered in ' : 'Offered in ') + s.session + ' 2027';
-    if (offered.length || !q || s.kind !== 'elective') {
+    // an elective is any WSU subject first, then the LLB Alternates that can count as one too
+    if (listOn) html += (ownChoice(s.raw) ? '' : '<p class="pick-hint">' + esc(openTip(s.raw)) + '.</p>') + extraPickSection(p, q, listPool, listHits.filter(notBest), listRow, best && best.src === 'list');
+    const listed = !ownChoice(s.raw);
+    if (listed && (offered.length || !q || s.kind !== 'elective')) {
       html += '<div class="pick-section"><h3><span>' + offeredHead + '</span><span>' + offered.length + (hiddenByCampus ? ' · ' + hiddenByCampus + ' hidden by campus filter' : '') + '</span></h3><div class="pick-list">' +
         (offered.length ? offered.map(function (i) { return row(i); }).join('') : '<div class="pick-empty">' + (best && best.src === 'pool' ? 'No other matches' : 'No matching subjects') + ' offered in ' + s.session + '.' + CLEAR_PICK + '</div>') + '</div></div>';
-    } else {
+    } else if (listed) {
       html += '<p class="pick-hint">No ' + (best && best.src === 'pool' ? 'other ' : '') + 'LLB Alternates offered in ' + s.session + ' match “' + esc(p.q.trim()) + '”.</p>';
     }
     if (tbc.length) html += '<div class="pick-section"><h3><span>Session TBC (not yet published for 2027)</span><span>' + tbc.length + '</span></h3><div class="pick-list">' + tbc.map(function (i) { return row(i); }).join('') + '</div></div>';
-    if (listOn) html += extraPickSection(p, q, listPool, listHits.filter(notBest), listRow, best && best.src === 'list');
     groups.off = groups.off.filter(notBest);
     if (p.showOff && groups.off.length) html += '<div class="pick-section"><h3><span>Not offered in ' + s.session + '</span><span>' + groups.off.length + '</span></h3><div class="pick-list">' + groups.off.map(function (i) { return row(i, 'off'); }).join('') + '</div></div>';
     else if (groups.off.length) html += '<p class="small muted" style="margin:10px 8px">' + plural(groups.off.length, 'matching subject') + ' in this list ' + (groups.off.length === 1 ? 'runs' : 'run') + ' only in ' + (s.session === 'Autumn' ? 'Spring' : 'Autumn') + '.</p>';
     $('#pick-results').innerHTML = html;
+  }
+  function pickPin(row, item, session) {
+    return '<div class="pick-section pick-best"><h3><span>Suggested in the recommended pathway</span></h3><div class="pick-list">' + row + '</div>' +
+      (item.off && item.off.none ? '<p class="pick-hint">' + esc(onlyElsewhere(item.e.code, session)) + '</p>' : '') + '</div>';
   }
   // Elective slots can also take any subject from the WSU subject list.
   function extraPickSection(p, q, pool, hits, listRow, bestFromList) {
@@ -6438,7 +6531,7 @@
       return codes.map(function (code) { return entry(code) || EXTRA_BY_CODE[code]; }).filter(Boolean);
     }
     if (o.kind === 'inline') return o.options.map(function (x) { return entry(x.code); }).filter(Boolean);
-    const comps = o.kind === 'llb' || o.kind === 'elective' ? [t.llbComponent] : o.pool || [];
+    const comps = ownChoice(o) ? [] : o.kind === 'llb' || o.kind === 'elective' ? [t.llbComponent] : o.pool || [];
     const seen = {};
     const out = [];
     comps.forEach(function (comp) {
@@ -6521,7 +6614,7 @@
     const other = s.session === 'Autumn' ? 'Spring' : 'Autumn';
     // a Summer slot shows each subject's Autumn and Spring sessions for context
     const others = summer ? SESSIONS : [other];
-    const offOf = function (e) { return GLOBAL_BY_CODE[e.code] ? offerFor(ctx.deg, e.code, s.session) : null; };
+    const offOf = function (e) { return offerFor(ctx.deg, e.code, s.session); };
     let hiddenOff = 0;
     let hiddenCampus = 0;
     const shown = function (i) {
@@ -6563,8 +6656,11 @@
         (g && g.cp !== 10 ? '<span>' + g.cp + ' CP</span>' : '') + otherVals +
         (i.off && i.off.none ? '<span>Not offered in ' + s.session + '</span>' : '') + '</span></button>';
     }
-    const notBest = function (i) { return i.e.code !== bestCode; };
-    let html = '';
+    const want = q || p.level || p.area || summer ? null : suggestionOf(ctx, s);
+    const pinOff = want ? offOf(want) : null;
+    const pin = pinOff && (pinOff.none || pinOff.tbc || !p.campusOnly || !state.campus || pinOff.codes.indexOf(state.campus) >= 0 || pinOff.codes.indexOf('ON') >= 0) ? { e: want, off: pinOff } : null;
+    const notBest = function (i) { return i.e.code !== bestCode && (!pin || i.e.code !== pin.e.code); };
+    let html = pin ? pickPin(crow(pin, 'Suggested'), pin, s.session) : '';
     if (summer) {
       html += '<p class="pick-hint summer-hint">Only Autumn and Spring sessions are listed here. Before you plan on a Summer subject, check in the Handbook that it runs in Summer and where.</p>';
       // taking a later subject over Summer: moving it here keeps the plan's credit points the same
@@ -6929,10 +7025,14 @@
     plan.cohort = cohort === startCohort(plan.start) ? '' : cohort;
     // a 2027 pathway copied in, or a plan kept, moves to the structure chosen
     const was = start === 'keep' && prev ? cohortOf(prev) : start === 'template' && $('#cs-tpl-mine').checked ? guideCohort(plan.tpl) : '2027';
+    const from = start === 'keep' && prev ? prev.start : 0;
     if (plan.tpl && cohort !== was) {
-      plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start, plan.byBook);
+      plan.slots = restructure(plan.tpl, plan.slots, cohort, plan.start, plan.byBook, from);
       plan.need = restructureNeed(plan, cohort);
-    } else if (plan.start) plan.slots = recoded(plan.slots, cohort, plan.start, plan.byBook ? 0 : firstOpenIdx(plan.start));
+    } else if (plan.start) {
+      if (plan.tpl && plan.byBook) plan.slots = rehomed(plan.slots, pathRows(plan.tpl, cohort, from), pathRows(plan.tpl, cohort, plan.start));
+      plan.slots = recoded(plan.slots, cohort, plan.start, plan.byBook ? 0 : firstOpenIdx(plan.start));
+    }
     fitToCP(plan);
     noteChange(summerY ? 'added Year ' + summerY + ' Summer' : start === 'keep' ? 'edited your custom plan' : 'started a new custom plan');
     const addSummer = summerY && plan.slots.length < MAX_SLOTS && !plan.slots.some(function (x) { return x.y === summerY && x.s === 'Summer'; });
@@ -7390,11 +7490,19 @@
   function firstOpenIdx(start) { return sessionsPast(start, SESSION_BEGINS); }
   // the session type a subject runs in, when the 2027 data offers it in only one
   function offeredIn(code) { return runsIn([code]); }
+  // The session type a subject still needed goes in: the one it runs in or, when it runs in both, the one its pathway has it
+  // in. It goes by the code it has in the year of that session, as a pre-2027 subject past its final offering is the 2027
+  // subject that replaces it, with sessions of its own.
+  function needSession(r, cohort, start, k) {
+    if (!r.code) return r.sess;
+    const code = startedBefore(start) ? codeFor(r.code, cohort, start + Math.floor(k / 3), true) : r.code;
+    return offeredIn(code) || (OLDER[code] ? '' : r.sess);
+  }
   // the session type a set of subjects runs in, when every one of them runs only in that one
   function runsIn(codes) {
     const runs = {};
     codes.forEach(function (code) {
-      const e = GLOBAL_BY_CODE[code];
+      const e = GLOBAL_BY_CODE[code] || OLDER[code];
       if (!e && (PRE_SESSION[code] === 'Autumn' || PRE_SESSION[code] === 'Spring')) { runs[PRE_SESSION[code]] = 1; return; }
       if (!e) { runs.Autumn = runs.Spring = 1; return; }
       if (!parseOffered(e.autumn).none) runs.Autumn = 1;
@@ -7461,11 +7569,23 @@
     const listSlot = function (s) { return s.kind === 'inline' && !!choiceComponent(tctx.deg, s.raw); };
     const open = tctx.slots.filter(function (s) { return !used[s.id] && (s.pending || (listSlot(s) && !had[s.code])); })
       .map(function (s) { return choiceList(tctx, s, true); }).filter(function (c) { return c.rank != null; });
+    // under the pre-2027 structure the core subjects new in 2027 are LLB Alternates, so one passed can stand in their place
+    const alts = pre ? open.find(function (c) { return c.rank === 2; }) : null;
+    if (alts) fixed.forEach(function (s) { if (isNewCore(s.raw) && !used[s.id] && !had[s.code]) open.push({ s: s, codes: alts.codes, rank: 2.5, at: orderIdx(s.year, s.session) }); });
     history.filter(function (f) { return !link[f.code]; }).map(function (f) {
       return { f: f, fits: open.filter(function (c) { return c.codes[f.code]; }).sort(function (a, b) { return a.rank - b.rank || a.at - b.at; }) };
     }).filter(function (x) { return x.fits.length; }).sort(function (a, b) { return a.fits.length - b.fits.length; }).forEach(function (x) {
       const c = x.fits.find(function (o) { return !used[o.s.id]; });
       if (c) take(x.f.code, c.s);
+    });
+    // a subject outside law that no list names counts for the electives, by its credit points
+    history.forEach(function (f) {
+      if (link[f.code]) return;
+      for (let left = f.cp; left > 0; left -= 10) {
+        const c = open.find(function (o) { return o.any && !used[o.s.id] && takes(o, f.code); });
+        if (!c) return;
+        if (link[f.code]) used[c.s.id] = 1; else take(f.code, c.s);
+      }
     });
 
     const inProgressDone = opts.inProgressDone !== false;
@@ -7502,7 +7622,7 @@
         for (let n = 0; n < r.count; n++) {
           const pick = fits.find(function (x) { return !used[x.c.s.id]; }) || fits[0];
           if (pick) used[pick.c.s.id] = 1;
-          rest.push({ code: '', cp: r.cp, o: pick ? pick.c.s.id : '', sess: '' });
+          rest.push({ code: '', cp: r.cp, o: !pick ? '' : isNewCore(pick.c.s.raw) ? llbId : pick.c.s.id, sess: '' });
         }
       });
     } else {
@@ -7529,7 +7649,8 @@
     // ahead, while the subjects themselves go in the Suggested Remaining Guide
     rest.filter(function (r) { return r.code; }).concat(rest.filter(function (r) { return !r.code; })).forEach(function (r) {
       let k = first;
-      while (PLAN_SESSIONS[k % 3] === 'Summer' || (r.sess && PLAN_SESSIONS[k % 3] !== r.sess) || (load[k] && load[k] + r.cp > LOAD_CP.FT)) k++;
+      const away = function () { const sess = needSession(r, pre ? 'pre2027' : '2027', start, k); return !!sess && PLAN_SESSIONS[k % 3] !== sess; };
+      while (PLAN_SESSIONS[k % 3] === 'Summer' || away() || (load[k] && load[k] + r.cp > LOAD_CP.FT)) k++;
       load[k] = (load[k] || 0) + r.cp;
       lastK = Math.max(lastK, k);
       next = Math.min(next, k);
@@ -7757,8 +7878,11 @@
     const codes = {};
     entries.forEach(function (e) { codes[e.code] = e; });
     // the most specific choice first: a named option, then a pool, then LLB Alternates and electives
-    return { s: s, codes: codes, rank: { fixed: 0, core: 0, option: 0, inline: 0, pool: 1, llb: 2, elective: 3 }[k], at: orderIdx(s.year, s.session) };
+    return { s: s, codes: codes, any: k === 'elective', rank: { fixed: 0, core: 0, option: 0, inline: 0, pool: 1, llb: 2, elective: 3 }[k], at: orderIdx(s.year, s.session) };
   }
+  // whether a subject can count for a choice: one on its list or, for an elective or a major the student chooses, any
+  // subject outside law
+  function takes(c, code) { return !!c.codes[code] || (c.any && !/^LAWS /.test(code)); }
   function matchFound(found, ctx) {
     const inPlan = {};
     ctx.slots.forEach(function (s) { if (!s.pending && s.code) (inPlan[s.code] = inPlan[s.code] || []).push(s); });
@@ -7774,13 +7898,13 @@
     const claimed = {};
     const open = ctx.slots.filter(function (s) { return s.pending; }).map(function (s) { return choiceList(ctx, s); }).filter(function (c) { return c.rank != null; });
     out.filter(function (f) { return f.status !== 'failed' && !f.slots.length; }).map(function (f) {
-      return { f: f, fits: open.filter(function (c) { return c.codes[f.code]; }).sort(function (a, b) { return a.rank - b.rank || a.at - b.at; }) };
+      return { f: f, fits: open.filter(function (c) { return takes(c, f.code); }).sort(function (a, b) { return a.rank - b.rank || a.at - b.at; }) };
     }).filter(function (x) { return x.fits.length; }).sort(function (a, b) { return a.fits.length - b.fits.length; }).forEach(function (x) {
       const c = x.fits.find(function (o) { return !claimed[o.s.id]; });
       if (!c) return;
       claimed[c.s.id] = 1;
       x.f.place = c.s;
-      x.f.entry = c.codes[x.f.code];
+      x.f.entry = c.codes[x.f.code] || { code: x.f.code, title: x.f.title };
       x.f.title = x.f.entry.title;
     });
     return out;
@@ -7829,7 +7953,7 @@
     const here = isCustom() ? '' : state.degree;
     if (named.code && DEG[named.code] && named.code !== here) html += '<p class="pick-hint import-degree">This record is for <b>' + esc(DEG[named.code].label) + '</b>. <button type="button" class="linkish" data-action="import-degree" data-code="' + named.code + '">Match it to ' + named.code + ' instead</button></p>';
     if (plan.length) html += section('In your plan', plan.length, '', rows(false));
-    if (fill.length) html += section('Fills an open choice', fill.length, 'Each of these is on the list for an open choice in your plan, so ticking it places it there as completed.', rows(true));
+    if (fill.length) html += section('Fills an open choice', fill.length, 'Each of these fits an open choice in your plan, so ticking it places it there as completed.', rows(true));
     if (other.length) {
       html += section('Not in your plan', other.length, 'If these count towards your degree, add them as a choice or elective first, then tick them here or on the plan.', '<div class="chiplist import-other">' +
         other.map(function (f) { return '<span class="chipbtn"><code>' + esc(f.code) + '</code>' + esc(f.title) + '</span>'; }).join('') + '</div>');
@@ -7852,7 +7976,7 @@
       if (f.place) {
         placed++;
         if (editPlan()) setCustomSubject(f.place.idx, f.code, '', GLOBAL_BY_CODE[f.code] ? GLOBAL_BY_CODE[f.code].cp : null);
-        else setPick(f.place.id, { code: f.entry.code, title: f.entry.title });
+        else setPick(f.place.id, pickFrom(f.entry));
       }
       (f.place ? [f.place] : f.slots).forEach(function (s) {
         if (editPlan()) editPlan().slots[s.idx].done = true;
@@ -7919,7 +8043,7 @@
     return '<header class="pd-head"><div class="pd-head-grid"><div class="pd-head-main">' +
       '<div class="pd-mast">' + CREST + '<div><div class="pd-eyebrow">Western Sydney Law Students\' Association · 2027 Degree Plan</div><div class="pd-est">Est. 1996 · By students, for students</div></div></div>' +
       '<h1>' + titleHTML(d.title) + '</h1>' +
-      '<div class="pd-sub"><b>Course ' + d.code + '</b> · ' + (o.majorCode === 'BASE' ? '' : (o.majorKind === 'Minor' ? 'Minor: ' : 'Major: ')) + '<b>' + esc(selectionLabel(ctx)) + '</b> · <span class="pd-badge">' + esc(badge) + '</span>' + pdLoad() +
+      '<div class="pd-sub"><b>Course ' + esc(d.code) + '</b> · ' + (o.majorCode === 'BASE' ? '' : (o.majorKind === 'Minor' ? 'Minor: ' : 'Major: ')) + '<b>' + esc(selectionLabel(ctx)) + '</b> · <span class="pd-badge">' + esc(badge) + '</span>' + pdLoad() +
       (ctx.edit ? ' · <span class="pd-badge">Edited by the student</span>' : '') + (ctxCohort(ctx) === 'pre2027' ? ' · <span class="pd-badge">Pre-2027 structure</span>' : '') + (state.campus ? ' · Campus highlight: <b>' + esc(META.campuses[state.campus]) + '</b>' : '') + '</div>' +
       pdStructure(ctx) +
       '<dl class="pd-facts">' + facts.map(function (f) { return '<div><dt>' + f[0] + '</dt><dd>' + f[1] + '</dd></div>'; }).join('') + '</dl>' +
@@ -7947,7 +8071,8 @@
     if (!list.length) html += '<tr><td class="pd-empty" colspan="' + (ticks ? 5 : 4) + '">No subjects scheduled</td></tr>';
     list.forEach(function (s) {
       const cls = kindClass(s).replace('k-', 'r-') + (s.pending ? ' r-pending' : '') + (s.done ? ' r-done' : '');
-      let title = esc(s.pending ? pendingPrintTitle(s) : s.title);
+      const e = s.pending ? suggestionOf(PLAN_OF.get(s), s) : null;
+      let title = esc(s.pending ? pendingPrintTitle(s) + (e ? ' (suggested: ' + e.code + ' ' + e.title + ')' : '') : s.title);
       if (s.chosen) title = '◆ ' + title;
       html += '<tr class="' + cls + '">' + (ticks ? '<td class="pd-tick">' + (s.done ? '✓' : '') + '</td>' : '') +
         '<td class="pd-code">' + esc(s.pending ? '—' : s.code) + '</td><td class="pd-title">' + title + '</td>' +
@@ -8557,6 +8682,15 @@
       }
       case 'jump': ev.preventDefault(); flashSlot(el.dataset.slot); break;
       case 'picker-open': openPicker(el.dataset.slot); break;
+      case 'suggested': {
+        const s = ctx.byId[el.dataset.slot];
+        const e = s ? suggestionOf(ctx, s) : null;
+        if (!e) break;
+        noteChange('chose ' + e.code + ' for ' + where(s));
+        if (ctx.custom) setCustomSubject(s.idx, e.code, '', e.cp); else setPick(s.id, { code: e.code, title: e.title });
+        renderMoving(function () { tellSet(s.id, e.code); });
+        break;
+      }
       case 'inline': {
         const s = ctx.byId[el.dataset.slot];
         const code = el.dataset.code;

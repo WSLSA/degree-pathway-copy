@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bundle src/ + data/wslsa-2027.json into one self-contained HTML file.
+"""Bundle src/ + the data into one self-contained HTML file.
 
 Usage:
     python3 scripts/build_app.py            # writes dist/wslsa-pathway-explorer.html
@@ -8,18 +8,21 @@ The full JSON data store keeps every workbook field. The app payload drops only 
 duplicated elsewhere in the store (degree-sheet copies of Pathway Data, key facts repeated from
 Overview, per-row degree/major keys) and packs pathway and catalogue rows as arrays to keep the
 single file small enough to email or host anywhere.
+
+The pathways are built in the order data/recommended-2027.json gives them (see recommended.py).
 """
 import base64
 import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P leaves this folder out of its imports
+import recommended
+
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data" / "wslsa-2027.json"
 PREREQS = ROOT / "data" / "prerequisites.json"
 PRACTICE = ROOT / "data" / "practice-areas.json"
 PRE2027 = ROOT / "data" / "pre2027.json"
-HANDBOOK_DEGREES = ROOT / "data" / "handbook-degrees.json"
 SRC = ROOT / "src"
 OUT = ROOT / "dist" / "wslsa-pathway-explorer.html"
 
@@ -54,6 +57,7 @@ def reworded(text):
 
 def payload(d):
     degrees = []
+    rhythms = list(dict.fromkeys(o["rhythm"] for o in d["options"]))
     for deg in d["degrees"]:
         out = {k: deg[k] for k in DEGREE_FIELDS}
         out["sheetIntro"] = reworded(out["sheetIntro"])
@@ -68,7 +72,8 @@ def payload(d):
     for key, slots in d["pathways"].items():
         pathways[key] = [[s["year"], s["session"][0], s["slot"], s["code"], s["title"], s["type"], s["offered"],
                           s["cp"], s["notes"], s["kind"], s.get("pool"),
-                          [[o["code"], o["title"], o["tbcFlag"]] for o in s["options"]] if s.get("options") else None]
+                          [[o["code"], o["title"], o["tbcFlag"]] for o in s["options"]] if s.get("options") else None,
+                          s["home"], s.get("suggest")]
                          for s in slots]
     meta = {k: d["meta"][k] for k in ("explorerIntro", "legend", "campuses", "extractedOn", "counts")}
     meta["explorerIntro"] = reworded(meta["explorerIntro"])
@@ -76,9 +81,11 @@ def payload(d):
     return {
         "meta": meta,
         "degrees": degrees,
-        "options": [{k: o[k] for k in OPTION_FIELDS} for o in d["options"]],
+        "options": [dict({k: o[k] for k in OPTION_FIELDS}, rhythm=rhythms.index(o["rhythm"])) for o in d["options"]],
+        "rhythms": rhythms,
         "pathways": pathways,
         "extra": [[x["code"], x["title"]] for x in d.get("additionalSubjects", [])],
+        "older": recommended.older_subjects(),
         "prereqs": prereqs(),
         "practice": {k: v for k, v in json.loads(PRACTICE.read_text(encoding="utf-8")).items() if k != "about"},
         "pre2027": pre2027(),
@@ -115,12 +122,7 @@ def data_uri(name):
 
 
 def main():
-    d = json.loads(DATA.read_text(encoding="utf-8"))
-    # degrees the workbook has no sheet for (see scripts/make_arts_laws.py) join the workbook's own
-    extra = json.loads(HANDBOOK_DEGREES.read_text(encoding="utf-8"))
-    d["degrees"] = d["degrees"] + extra["degrees"]
-    d["options"] = d["options"] + extra["options"]
-    d["pathways"] = dict(d["pathways"], **extra["pathways"])
+    d = recommended.arrange(recommended.load())
     data_js = json.dumps(payload(d), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     html = (SRC / "index.html").read_text(encoding="utf-8")
     parts = {

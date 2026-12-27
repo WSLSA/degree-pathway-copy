@@ -34,7 +34,7 @@ function serve() {
 }
 const args = new Set(process.argv.slice(2));
 const FIXED = ['2848', '2785', '2843', '2769', '2767', '2766', '2800', '2758', '2537'];
-const TBC_CORE = ['LAWS 3099', 'LAWS 3101', 'LAWS 3102', 'LAWS 3103'];
+const TBC_CORE = ['LAWS 2019', 'LAWS 2020', 'LAWS 3099', 'LAWS 3103'];
 
 // The checks are in parts that do not depend on each other. Without --part they all run, side by side, each in its own
 // process and browser, and the results are added up here.
@@ -272,10 +272,24 @@ async function renderPdf(page, key, mode, orient, file) {
     check(p.domSlots === p.slots, `${p.key}: ${p.domSlots} slot cards for ${p.slots} slots`);
     check(!/undefined|null|NaN|\[object/.test(p.gridText), `${p.key}: placeholder text leaked into the page`);
     if (FIXED.includes(p.degree)) check(p.locked && p.majorOptions.length === 0, `${p.key}: major selector should be locked`);
-    else check(!p.locked && JSON.stringify(p.majorOptions) === JSON.stringify(p.degOptions), `${p.key}: major dropdown must list only this degree's majors/minors`);
+    else check(!p.locked && JSON.stringify(p.majorOptions.slice().sort()) === JSON.stringify(p.degOptions.slice().sort()), `${p.key}: major dropdown must list only this degree's majors/minors`);
     for (const c of TBC_CORE) check(p.tbc.includes(c), `${p.key}: ${c} missing from TBC warnings`);
     check(p.group ? p.badge === 'Pathway ' + p.group : p.badge === 'Single pathway', `${p.key}: badge ${p.badge}`);
   }
+
+  // ---------------------------------------------------------------- the recommended order
+  const laid = await page.evaluate(() => Object.fromEntries(WSLSA.keys().map(k => {
+    WSLSA.select(k);
+    const by = {};
+    WSLSA.context().slots.forEach(s => { const at = s.year + s.session[0]; (by[at] = by[at] || []).push(s.kind === 'fixed' ? s.code.slice(5) : s.kind === 'llb' ? 'LLB' : s.kind); });
+    const law = Object.keys(by).map(at => WSLSA.context().slots.filter(s => s.year + s.session[0] === at && (s.kind === 'llb' || /^LAWS /.test(s.code || ''))).length).join(' ');
+    return [k, { text: Object.keys(by).map(at => at + ' ' + by[at].join(' ')).join(', '), law }];
+  })));
+  check(laid['2848|BASE'].text === '1A 1003 1010 elective elective, 1S 2018 2013 elective elective, 2A 2003 2019 elective elective, 2S 2008 3103 elective elective, ' +
+    '3A 3082 3018 3099 LLB, 3S 3045 3081 3100 LLB, 4A 2020 3101 4015 LLB, 4S 3102 4014 LLB LLB', `2848 should follow the recommended pathway, got ${laid['2848|BASE'].text}`);
+  // a double degree has two law subjects a session in Year 1, one beside three from the other degree in Years 2 and 3, and then four
+  const unlike = Object.keys(laid).filter(k => k !== '2848|BASE' && laid[k].law !== '2 2 1 1 1 1 4 4 4 4').sort();
+  check(JSON.stringify(unlike) === JSON.stringify(['2538|0045', '2538|0252', '2843|BASE']), `every other double degree should have two, one and then four law subjects a session, not ${unlike.map(k => k + ' ' + laid[k].law).join('; ')}`);
 
   // ---------------------------------------------------------------- advisor notes are scoped to the selection
   const adv = Object.fromEntries(info.map(p => [p.key, p.advisor]));
@@ -301,7 +315,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await page.evaluate(() => WSLSA.select('2848|BASE'));
   for (const slot of ['2S2', '3A2']) {
     await page.click(`#slot-${slot} [data-action="picker-open"]`);
-    const listed = await page.$$eval('#pick-results .pick-section:first-child .pick', els => els.map(e => e.dataset.code));
+    const listed = await page.$$eval('#pick-results .pick-section', els => [].concat.apply([], els.filter(e => /^Offered in /.test(e.querySelector('h3').textContent)).map(e => [...e.querySelectorAll('.pick')].map(b => b.dataset.code))));
     const bad = await page.evaluate(([codes, s]) => {
       const deg = WSLSA.context().deg;
       const col = s[1] === 'A' ? 'autumn' : 'spring';
@@ -407,7 +421,7 @@ async function renderPdf(page, key, mode, orient, file) {
   // a shared link is a scrambled code holding only what differs from the pathway
   const code = new URL(url).hash.slice(1);
   check(/^[A-Za-z0-9_-]{14,}$/.test(code) && !/LAWS|2848/.test(code), `a shared link should be an opaque code, got ${code}`);
-  check(/^2848\/p=1A4:HUMN1052,2S2:LAWS3067,3A2:LAWS4008(\/|$)/.test(await page.evaluate(c => WSLSA.unscramble(c), code)), 'the code should hold only the 2848 choices');
+  check(/^2848\/p=1A4:HUMN1052,3A2:LAWS4008,2S2:LAWS3067(\/|$)/.test(await page.evaluate(c => WSLSA.unscramble(c), code)), 'the code should hold only the 2848 choices');
   // a fresh code on every share, never repeated, even for the same plan
   const codes = await page.evaluate(() => Array.from({ length: 2000 }, () => WSLSA.planUrl().split('#')[1]));
   check(new Set(codes).size === codes.length, 'every share should produce a different code');
@@ -443,12 +457,29 @@ async function renderPdf(page, key, mode, orient, file) {
   await lp.click('[data-action="cbring"]');
   const customLinkUrl = await lp.evaluate(() => WSLSA.planUrl());
   const customText = await lp.evaluate(() => WSLSA.linkText());
-  check(/^ed\/tp=2788-T046\/s=[\d,:\-AUS]+/.test(customText) && customText.length < 80, `an edited pathway should link by template ranges, got ${customText}`);
+  check(/^ed\/tp=2788-T046\/v=2\/s=[\d,:\-AUS]+/.test(customText) && customText.length < 80, `an edited pathway should link by template ranges, got ${customText}`);
   const customBefore = await lp.evaluate(() => JSON.stringify(WSLSA.custom()));
   const lp3 = await links.newPage();
   await lp3.goto(customLinkUrl);
   check(await lp3.evaluate(() => JSON.stringify(WSLSA.custom())) === customBefore, 'an edited pathway link should restore the plan exactly');
   check(await lp3.evaluate(() => WSLSA.context().edit === '2788|T046' && WSLSA.state().mode === 'guide' && document.getElementById('sel-degree').value === '2788'), 'an edited pathway link should open as that pathway');
+  // a link to an edited copy from before the recommended order has no v=2, and opens as the plan was laid out then
+  const wasAt = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'wslsa-2027.json'), 'utf8')).pathways['2788|T046'];
+  const older = await links.newPage();
+  const slotsAt = text => older.goto('about:blank').then(() => older.goto(APP + text)).then(() => older.evaluate(() => WSLSA.custom().slots.map(x => x.y + x.s + ' ' + (x.code || '-')).join(', ')));
+  const wasOrder = wasAt.map(r => r.year + r.session + ' ' + (r.kind === 'fixed' ? r.code : '-')).join(', ');
+  const oldText = await slotsAt('#ed/tp=2788-T046/s=0-39/d=B');
+  check(oldText === wasOrder && await older.evaluate(() => WSLSA.context().doneCP) === 10, `an edited copy linked before the recommended order should open as it was laid out, got ${oldText}`);
+  check(await older.isVisible('.hero-pill[data-action="reset-sequence"]'), 'and it should offer the new order');
+  await older.click('.hero-pill[data-action="reset-sequence"]');
+  check(await older.evaluate(() => !WSLSA.context().edit && WSLSA.context().doneCP === 10 && WSLSA.context().slots.find(s => s.code === 'LAWS 2019').year === 3), 'the new order should be one press away, with the ticks kept');
+  check(await slotsAt('#ed/tp=2788-T046/v=2/s=0-39') !== wasOrder && !(await older.$('.hero-pill[data-action="reset-sequence"]')), 'an edited copy linked since then should open in the new order, with nothing to offer');
+  // the ticks in a link go by a subject's first place, so one from before ticks the same subjects
+  await older.goto('about:blank');
+  await older.goto(APP + '#2848/d=B4');
+  const linkTicks = await older.evaluate(() => WSLSA.context().slots.filter(s => s.done).map(s => s.code).sort().join(', '));
+  check(linkTicks === 'LAWS 1003, LAWS 2020, LAWS 3018, LAWS 3082', `ticks in a link should stay with their subjects, got ${linkTicks}`);
+  await older.close();
   // links shared or printed before the short format still open
   const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const lp4 = await links.newPage();
@@ -497,9 +528,9 @@ async function renderPdf(page, key, mode, orient, file) {
     const best = await page.$('.pick-best');
     check(best && /ACCT 2004/.test(await best.textContent()), `"${q}" should rank ACCT 2004 Intermediate Financial Accounting first`);
   }
-  await page.fill('#pick-q', 'Revenue Law');
-  check(/LAWS 4008/.test(await page.textContent('.pick-best')) && /runs only in Autumn/.test(await page.textContent('.pick-best')) && await page.$eval('.pick-best .pick', b => b.disabled),
-    '"Revenue Law" in a Spring slot should surface LAWS 4008 as an exact match that runs only in Autumn');
+  await page.fill('#pick-q', 'Advanced Taxation Law');
+  check(/LAWS 4003/.test(await page.textContent('.pick-best')) && /runs only in Autumn/.test(await page.textContent('.pick-best')) && await page.$eval('.pick-best .pick', b => b.disabled),
+    '"Advanced Taxation Law" in a Spring slot should surface LAWS 4003 as an exact match that runs only in Autumn');
   await page.fill('#pick-q', 'ACCT1007');
   check(/ACCT 1007/.test(await page.textContent('.pick-best')) && /PC|BC|CA/.test(await page.textContent('.pick-best')), 'workbook subjects from other degrees (ACCT 1007) should be searchable as electives, with their sessions');
   await page.fill('#pick-q', 'psychology');
@@ -717,7 +748,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await pp.fill('#import-text', 'Academic record\nYear 2027 Autumn\nlaws2018 Criminal Law and Procedure  D 74\nLAWS 2013 Torts Law  F 41\nACCT 1007 Financial Accounting Applications C');
   await pp.waitForTimeout(100);
   const rows = await pp.$$eval('.import-row', rs => rs.map(r => [r.querySelector('code').textContent, r.querySelector('input').checked]));
-  check(JSON.stringify(rows) === JSON.stringify([['LAWS 2018', true], ['LAWS 2013', false]]), `results should match plan subjects and leave fails unticked, got ${JSON.stringify(rows)}`);
+  check(JSON.stringify(rows) === JSON.stringify([['LAWS 2018', true], ['LAWS 2013', false], ['ACCT 1007', true]]), `results should match plan subjects, offer a pass from another degree an elective slot, and leave fails unticked, got ${JSON.stringify(rows)}`);
   check(/ACCT 1007/.test(await pp.textContent('#import-results')) && !/YEAR 2027/.test(await pp.textContent('#import-results')), 'subjects outside the plan should be listed and plain text like "Year 2027" ignored');
   await pp.click('#import-apply');
   const ticked = await pp.evaluate(() => { const c = WSLSA.context(); return [c.slots.find(s => s.code === 'LAWS 2018').done, c.slots.find(s => s.code === 'LAWS 2013').done]; });
@@ -841,6 +872,51 @@ async function renderPdf(page, key, mode, orient, file) {
     `results should place passes in their sessions and suggest the rest of the pathway from 2027, got start ${sr.start} ${['LAWS 2003', 'ACCT 2005', 'ACCT 3007'].map(srAt).join(' ')} ${sgAt('ACCT 1007')} ${sr.total} + ${sg.cp} CP`);
   check(ip.errors.length === 0, 'Import my progress console errors: ' + ip.errors.join('; '));
   await ip.close();
+
+  // ---------------------------------------------------------------- what counts as an elective, and where the older subjects run
+  {
+  const el = await newPage(browser);
+  await el.goto(APP);
+  const readIn = async (lines, now) => {
+    await el.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+    await el.click('[data-action="progress-open"]');
+    await el.evaluate(([l, n]) => WSLSA.importPdfLines(l, n, 'results.pdf'), [lines, now]);
+    await el.click('#progress-apply');
+    return el.evaluate(() => { const g = WSLSA.guide(); const c = WSLSA.custom(); const kinds = {}; g.items.forEach(r => { kinds[r.kind] = (kinds[r.kind] || 0) + 1; }); return { cp: g.cp, kinds, done: WSLSA.context().doneCP, at: Object.fromEntries(g.items.filter(r => r.code).map(r => [r.code, r.s + ' ' + (c.start + r.y - 1)])) }; });
+  };
+  const head = ['Subject Results', '2848 - Bachelor of Laws', 'Term Subject Title Grade Mark Credit Points'];
+  // four passes from other degrees are four of the eight electives, whichever subjects they are
+  const eight = await readIn(head.concat(['2027 Autumn LAWS1003 Fundamentals of Australian Law D 77 10', '2027 Autumn LAWS1010 Legal Methods D 77 10', '2027 Autumn HUMN1052 Subject D 77 10', '2027 Autumn BUSM1048 Subject D 77 10',
+    '2027 Spring LAWS2018 Criminal Law and Procedure C 66 10', '2027 Spring LAWS2013 Torts Law C 66 10', '2027 Spring MKTG1014 Subject C 66 10', '2027 Spring ECON1016 Subject C 66 10']), '2028-01-15');
+  check(eight.done === 80 && eight.cp === 240 && eight.kinds.elective === 4 && eight.kinds.llb === 5, `passes from other degrees should count as electives in 2848, got ${JSON.stringify(eight)}`);
+  // the guide puts a pre-2027 subject in a session the 2027 Handbook has it in, not in that of the subject that replaces it
+  const runs = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'recommended-2027.json'), 'utf8')).sessions.older;
+  const started = await readIn(head.concat(['2026 Autumn LAWS1003 Fundamentals of Australian Law D 77 10']), '2026-12-28');
+  const older = ['LAWS 1009', 'LAWS 2001', 'LAWS 2004', 'LAWS 2015', 'LAWS 4004', 'LAWS 4013'];
+  const astray = older.filter(c => !started.at[c] || runs[c][started.at[c].split(' ')[0].toLowerCase()] === '—');
+  check(!astray.length && started.at['LAWS 1009'] === 'Spring 2027' && started.at['LAWS 2004'] === 'Autumn 2027', `the guide should place the pre-2027 subjects in sessions they run in, got ${JSON.stringify(older.map(c => c + ' ' + started.at[c]))}`);
+  // once its final offering has begun, a pre-2027 subject still needed is the 2027 one, in a session that one runs in, and
+  // the same holds after a change of Handbook
+  const runsWrong = () => el.evaluate(o => { const c = WSLSA.custom(); return WSLSA.guide().items.filter(r => { const e = r.code && (WSLSA.context().deg.byCode[r.code] || o[r.code]); return e && e[r.s.toLowerCase()] === '—'; }).map(r => r.code + ' ' + r.s + ' ' + (c.start + r.y - 1)); }, runs);
+  for (const now of ['2026-12-28', '2027-04-10', '2027-08-10', '2029-04-10']) {
+    const g = await readIn(head.concat(['2026 Autumn LAWS1003 Fundamentals of Australian Law D 77 10']), now);
+    await el.evaluate(n => WSLSA.setNow(n), now);
+    const first = await runsWrong();
+    await el.selectOption('#sel-cohort', '2027');
+    const other = await runsWrong();
+    await el.selectOption('#sel-cohort', 'pre2027');
+    check(!first.length && !other.length && !(await runsWrong()).length, `on ${now} the guide should suggest every subject in a session it runs in, in both structures, got ${first} | ${other}`);
+    if (now === '2027-04-10') check(!g.at['LAWS 2004'] && /^Spring/.test(g.at['LAWS 2018'] || ''), `LAWS 2018 should be suggested for a Spring once the last LAWS 2004 has begun, got ${JSON.stringify(g.at)}`);
+  }
+  await readIn(head.concat(['2026 Autumn LAWS1003 Fundamentals of Australian Law D 77 10']), '2026-12-28');
+  // the card of one shows where it runs, as any other subject's does
+  await el.evaluate(() => document.querySelectorAll('#guide .guide-sess').forEach(d => { d.open = true; }));
+  await el.click(`#guide [data-action="guide-add"][data-gi="${await el.evaluate(() => WSLSA.guide().items.findIndex(r => r.code === 'LAWS 1009'))}"]`);
+  const oldCard = await el.evaluate(() => { const s = WSLSA.context().slots.find(x => x.code === 'LAWS 1009'); return document.querySelector('#slot-' + s.id + ' .pills').textContent; });
+  check(oldCard === 'PSCAPCON', `a pre-2027 subject should show the campuses the 2027 Handbook has it at, got ${oldCard}`);
+  check(el.errors.length === 0, 'reading electives console errors: ' + el.errors.join('; '));
+  await el.close();
+  }
 
   // ---------------------------------------------------------------- a student who started before 2027 (a made-up record)
   // 2785, started Autumn 2024: a Subject Results page and a Degree Works audit read together. Under the pre-2027
@@ -1056,8 +1132,59 @@ async function renderPdf(page, key, mode, orient, file) {
   check(view.notes.join(' | ') === 'Last offered 2028 | Last offered 2029 | Last offered 2029', `a pre-2027 subject still ahead should say when it was last offered, got ${view.notes.join(' | ')}`);
   // the year the student started: after a final offering, and only then, the 2027 subject that replaces it
   await ed.selectOption('#sel-began', '2026');
-  const late = await ed.evaluate(() => ({ codes: WSLSA.context().slots.filter(s => s.year === 5 && !s.pending).map(s => s.code).sort().join(' '), new3: WSLSA.context().slots.some(s => /LAWS (2019|3099|3102)/.test(s.code || '')), notes: Array.from(document.querySelectorAll('#year-5 .flag-legacy')).map(f => f.textContent).join(' | '), link: WSLSA.linkText() }));
+  const late = await ed.evaluate(() => ({ codes: WSLSA.context().slots.filter(s => s.year === 5 && !s.pending).map(s => s.code).sort().join(' '), new3: WSLSA.context().slots.some(s => /LAWS (2019|3099|3102)/.test(s.code || '')), notes: Array.from(document.querySelectorAll('#year-5 .flag-legacy')).map(f => f.textContent).sort().join(' | '), link: WSLSA.linkText() }));
   check(late.codes === 'LAWS 3100 LAWS 3103 LAWS 4014 LAWS 4015' && !late.new3 && late.notes === 'Replaces LAWS 4004 | Replaces LAWS 4013' && /co=p\/st=2026/.test(late.link), `a 2026 start should meet the replacements of LAWS 4004 and LAWS 4013 in 2030, got ${JSON.stringify(late)}`);
+  const lateAt = () => ed.evaluate(() => ({ off: WSLSA.context().risks.notOffered.map(s => s.code), at: WSLSA.context().slots.filter(s => s.year === 5 && /^LAWS (3100|4004|3103|4013)$/.test(s.code || '')).map(s => s.code.slice(5) + s.session[0]).sort().join(' '), cp: WSLSA.context().slots.filter(s => s.year === 5).reduce((m, s) => { m[s.session] = (m[s.session] || 0) + s.cp; return m; }, {}), copy: WSLSA.context().custom }));
+  const lateView = await lateAt();
+  check(!lateView.off.length && lateView.at === '3100S 3103S' && lateView.cp.Autumn === 40 && lateView.cp.Spring === 40, `LAWS 3100 runs in Spring, so it should trade places with an LLB Alternate once it takes over from LAWS 4004, got ${JSON.stringify(lateView)}`);
+  // an edited copy follows the start year the same way, and goes back with it
+  await ed.selectOption('#sel-began', '2025');
+  const freeRow = await ed.evaluate(() => { const s = WSLSA.context().slots.find(x => x.kind === 'elective' || x.kind === 'inline' || (x.kind === 'fixed' && !/^LAWS/.test(x.code))); return { id: s.id, to: s.year + '|' + (s.session === 'Autumn' ? 'Spring' : 'Autumn') }; });
+  await ed.focus(`#slot-${freeRow.id} .move-sel`);
+  await ed.selectOption(`#slot-${freeRow.id} .move-sel`, freeRow.to);
+  const copyText = () => ed.evaluate(() => JSON.stringify(WSLSA.custom().slots.map(x => [x.o, x.y, x.s, x.code]).sort()));
+  const copyWas = await copyText();
+  await ed.selectOption('#sel-began', '2026');
+  const lateCopy = await lateAt();
+  await ed.selectOption('#sel-began', '2025');
+  check(lateCopy.copy && !lateCopy.off.length && lateCopy.at === '3100S 3103S' && await copyText() === copyWas, `an edited copy should follow the start year and go back with it, got ${JSON.stringify(lateCopy)}`);
+  await ed.click('[data-action="reset-sequence"]');
+  // Re-Pace goes by the code of the year as well
+  await ed.selectOption('#sel-began', '2026');
+  const pacedOff = await ed.evaluate(() => {
+    const out = [];
+    [20, 30, 40].forEach(load => {
+      document.querySelector('[data-action="repace-open"]').click();
+      const whole = document.querySelector('input[name="rp-scope"][value="whole"]');
+      if (whole && !whole.checked) whole.click();
+      document.querySelector(`[data-action="rp-load"][data-v="${load}"]`).click();
+      if (load === 40) document.getElementById('rp-loa').click();
+      document.getElementById('rp-apply').click();
+      const c = WSLSA.context();
+      out.push(load + ':' + c.risks.notOffered.map(s => s.code).join('+') + ':' + c.totalCP);
+      if (c.custom) document.querySelector('[data-action="reset-sequence"]').click();
+    });
+    return out.join(' ');
+  });
+  check(pacedOff === '20::400 30::400 40::400', `Re-Pace should place each subject by the code it has in that year, got ${pacedOff}`);
+  // and so does every pathway, for the first and the last start year, full-time and part-time
+  const astrayView = await ed.evaluate(() => {
+    const out = [];
+    const set = (id, v) => { const c = document.getElementById(id); if (c.value !== v) { c.value = v; c.dispatchEvent(new Event('change', { bubbles: true })); } };
+    WSLSA.keys().forEach(k => {
+      WSLSA.select(k);
+      set('sel-cohort', 'pre2027');
+      ['FT', 'PT'].forEach(load => {
+        document.querySelector(`[data-action="load"][data-load="${load}"]`).click();
+        ['2024', '2026'].forEach(y => { set('sel-began', y); WSLSA.context().risks.notOffered.filter(s => /^LAWS/.test(s.code)).forEach(s => out.push(k + ' ' + load + ' ' + y + ' ' + s.code)); });
+      });
+    });
+    document.querySelector('[data-action="load"][data-load="FT"]').click();
+    return out;
+  });
+  check(!astrayView.length, `no pathway should show a law subject in a session it does not run in, got ${astrayView.length}: ${astrayView.slice(0, 5).join(', ')}`);
+  await ed.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
+  if (await ed.$eval('#sel-cohort', s => s.value) !== 'pre2027') await ed.selectOption('#sel-cohort', 'pre2027');
   await ed.selectOption('#sel-began', '2025');
   check(/^Next to enrol/.test(await ed.textContent('.next-main .desk-t')), `a student part way through should not be told it is their first session, got ${await ed.textContent('.next-main .desk-t')}`);
   await ed.click('[data-action="past-done"]');
@@ -1675,8 +1802,24 @@ async function renderPdf(page, key, mode, orient, file) {
   const llbCard = (key, code) => chains.find(p => p.key === key).cards.find(x => x.code === code);
   const link = (key, code, to) => (llbCard(key, code).links.find(l => l[0] === to) || [])[1];
   check(link('2848|BASE', 'LAWS 4015', 'LAWS 1003') === 'Prerequisite, either one' && link('2848|BASE', 'LAWS 3045', 'LAWS 3082') === 'Earlier in chain' && link('2848|BASE', 'LAWS 2003', 'LAWS 3045') === 'Later in chain', 'the chain should tell a direct rule from the rest of the chain, and say when either subject will do');
-  check(link('2768|0128', 'LAWS 2018', 'LAWS 1010') === 'Corequisite, too late' && /LAWS 1010 should come before it or in the same session/.test(llbCard('2768|0128', 'LAWS 2018').note), 'a corequisite placed later should say so');
-  check(/240 credit points[^]*This plan has 80 credit points before it, not 240/.test(llbCard('2848|BASE', 'LAWS 2020').note), 'a credit point rule the plan does not meet yet should say so');
+  check(!chains.some(p => p.cards.some(x => (x.links || []).some(l => /too late/.test(l[1])) || /This plan has \d+ credit points before it, not/.test(x.note || ''))), 'no pathway should put a Law subject before one its entry asks for');
+  // no pathway has these two, so they are what a student's own moves can make
+  const lateChain = await newPage(browser);
+  await lateChain.goto(APP);
+  await lateChain.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+  for (const code of ['LAWS 1010', 'LAWS 2020']) await lateChain.selectOption(`#slot-${await slotOf(lateChain, code)} .move-sel`, '2|Autumn');
+  const lateNote = async code => {
+    const id = await slotOf(lateChain, code);
+    await lateChain.$eval(`#slot-${id} .chain-btn`, b => b.click());
+    const got = await lateChain.evaluate(() => ({ note: document.getElementById('xray-note').innerText, links: Object.fromEntries([...document.querySelectorAll('#grid [data-xray]')].map(e => [WSLSA.context().byId[e.dataset.slot].code, e.getAttribute('data-xray')])) }));
+    await lateChain.$eval(`#slot-${id} .chain-btn`, b => b.click());
+    return got;
+  };
+  const lateCrim = await lateNote('LAWS 2018');
+  check(lateCrim.links['LAWS 1010'] === 'Corequisite, too late' && /LAWS 1010 should come before it or in the same session/.test(lateCrim.note), `a corequisite placed later should say so, got ${JSON.stringify(lateCrim)}`);
+  const lateEthics = await lateNote('LAWS 2020');
+  check(/240 credit points[^]*This plan has 70 credit points before it, not 240/.test(lateEthics.note), `a credit point rule the plan does not meet yet should say so, got ${lateEthics.note}`);
+  await lateChain.close();
 
   // LLB Alternates go by the same rules: an old subject named alone is to check, and one with nothing in the plan says what it needs
   const altPage = await newPage(browser, { viewport: { width: 1280, height: 900 } });
@@ -2123,6 +2266,52 @@ async function renderPdf(page, key, mode, orient, file) {
   }
 
   if (part('planning')) {
+  // ---------------------------------------------------------------- the LLB Alternates the recommended pathway suggests
+  {
+  const sg = await newPage(browser);
+  await sg.goto(APP);
+  await sg.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+  const offers = () => sg.$$eval('#grid .subj-suggest', els => els.map(e => { const s = WSLSA.context().byId[e.closest('.subj').dataset.slot]; return s.year + s.session[0] + ' ' + e.querySelector('.io-code').textContent + (e.querySelector('.io-note') ? ' (' + e.querySelector('.io-note').textContent + ')' : ''); }).join(', '));
+  const all = '3A LAWS 4008, 3S LAWS 3067, 4A LAWS 4003, 4S LAWS 2005 (Autumn only so far), 4S LAWS 3071 (Autumn only so far)';
+  check(await offers() === all, `each LLB Alternate slot should carry its suggestion, got ${await offers()}`);
+  const revenue = await sg.evaluate(() => WSLSA.context().slots.find(s => s.kind === 'llb' && s.year === 3 && s.session === 'Autumn').id);
+  // one press takes it, Undo and Clear bring the suggestion back
+  await sg.click(`#slot-${revenue} [data-action="suggested"]`);
+  check(await sg.evaluate(id => WSLSA.context().byId[id].code, revenue) === 'LAWS 4008' && /LAWS 4008 Revenue Law set for Year 3 Autumn/.test(await sg.textContent('#toast')) && !(await sg.$(`#slot-${revenue} .subj-suggest`)) && !(await sg.evaluate(() => WSLSA.context().edit)), 'one press should take the suggestion, with no edited copy needed');
+  await sg.click('#section-tools [data-action="undo"]');
+  check(await offers() === all, 'Undo should bring the suggestion back');
+  await sg.click(`#slot-${revenue} [data-action="suggested"]`);
+  await sg.click(`#slot-${revenue} [data-action="clear"]`);
+  check(await offers() === all, 'clearing the slot should bring the suggestion back');
+  // it is first in the list to choose from until something is searched for
+  await sg.click(`#slot-${revenue} [data-action="picker-open"]`);
+  const pinned = () => sg.evaluate(() => { const x = document.querySelector('#pick-results .pick-section'); return x.querySelector('h3').textContent + '/' + x.querySelector('.pick').dataset.code; });
+  check(await pinned() === 'Suggested in the recommended pathway/LAWS 4008' && (await sg.$$('#pick-results .pick[data-code="LAWS 4008"]')).length === 1, `the suggestion should head the list once, got ${await pinned()}`);
+  await sg.fill('#pick-q', 'law');
+  check(!/Suggested in/.test(await sg.textContent('#pick-results')), 'a search should show its own results only');
+  await sg.fill('#pick-q', '');
+  // a subject already in the plan is not suggested again
+  await sg.click('#pick-results .pick[data-code="LAWS 4003"]');
+  check(await offers() === '3S LAWS 3067, 4S LAWS 2005 (Autumn only so far), 4S LAWS 3071 (Autumn only so far)', `a subject chosen for another slot should not be suggested twice, got ${await offers()}`);
+  // filling the open choices takes what is suggested where it runs, and leaves the electives to the student
+  await sg.click('#section-tools [data-action="undo"]');
+  await sg.click('[data-action="suggest"]');
+  const filled = await sg.evaluate(() => { const c = WSLSA.context(); return { llb: c.slots.filter(s => s.kind === 'llb').map(s => s.year + s.session[0] + ' ' + s.code), open: c.slots.filter(s => s.kind === 'elective' && s.pending).length, none: c.risks.notOffered.length }; });
+  check(filled.llb.slice(0, 3).join(', ') === '3A LAWS 4008, 3S LAWS 3067, 4A LAWS 4003' && filled.llb.every(x => /LAWS \d{4}$/.test(x)) && filled.open === 8 && filled.none === 0 && /8 choices are yours to make/.test(await sg.textContent('#toast')), `filling the open choices should follow the suggestions and leave the eight electives open, got ${JSON.stringify(filled)}`);
+  await sg.click('#section-tools [data-action="undo"]');
+  // an edited copy keeps them, the PDF prints them, and the pre-2027 structure has none
+  await sg.selectOption(`#slot-${await sg.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 4015').id)} .move-sel`, '4|Spring');
+  check(await sg.evaluate(() => WSLSA.context().edit) === '2848|BASE' && await offers() === all, `an edited copy should carry the suggestions too, got ${await offers()}`);
+  await sg.click('#grid .subj-suggest [data-action="suggested"]');
+  check(await sg.evaluate(() => WSLSA.custom().slots.filter(x => x.code === 'LAWS 4008').length) === 1, 'one press should take a suggestion in an edited copy as well');
+  await sg.click('[data-action="reset-sequence"]');
+  const printed = await sg.evaluate(() => { WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }); return document.getElementById('print-root').textContent; });
+  check(/suggested: LAWS 3067 Self-Managed Superannuation and Trusts/.test(printed), 'the PDF should name the suggestion beside an open choice');
+  await sg.selectOption('#sel-cohort', 'pre2027');
+  check(await offers() === '' && await sg.evaluate(() => WSLSA.context().slots.filter(s => s.kind === 'llb').length) === 8, 'the pre-2027 structure has eight LLB Alternates of its own, so nothing is suggested');
+  check(sg.errors.length === 0, 'suggestions console errors: ' + sg.errors.join('; '));
+  await sg.close();
+  }
   // ---------------------------------------------------------------- planning tools: tick sync, hover intent, areas, load, defer, compare, calendar
   {
     const pt = await newPage(browser);
@@ -2452,7 +2641,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await lay.isVisible('#year-2-body') && await lay.getAttribute('#year-2 [data-action="year-toggle"]', 'aria-expanded') === 'true', 'jumping from the map should open a folded year');
   await lay.click('#year-5 [data-action="year-toggle"]');
   await lay.click('.page-tab[data-page="checks"]');
-  await lay.click('#advisory-box .chipbtn');
+  await lay.click('#advisory-box .chipbtn:has-text("LAWS 2020")');
   check(await lay.isVisible('#year-5-body'), 'jumping to a subject should open its folded year');
   await lay.evaluate(() => window.scrollTo(0, 0));
   await lay.click('#year-1 .session[data-s="Spring"] [data-action="session-done"]');
@@ -3420,6 +3609,35 @@ async function renderPdf(page, key, mode, orient, file) {
   check(bk.errors.length === 0 && bk2.errors.length === 0, 'backup console errors: ' + bk.errors.concat(bk2.errors).join('; '));
   await bk.close();
   await bk2.close();
+  // a course code is only ever text, on the page and on paper, and an edited pathway always has its own
+  const cc = await newPage(browser);
+  const codeShown = async link => {
+    await cc.goto('about:blank');
+    if (link) await cc.goto(APP + link); else await cc.goto(APP);
+    const found = [];
+    for (const name of ['checks', 'subjects', 'degree', 'plan']) {
+      await cc.evaluate(n => document.querySelector('.page-tab[data-page="' + n + '"]').click(), name);
+      if (name === 'plan') await cc.click('#hero-meta [data-action="why"]');
+      if (await cc.$('zz9')) found.push(name);
+    }
+    for (const open of ['picker-open', 'transfer-open', 'handbook-compare', 'repace-open', 'export-open']) {
+      await cc.evaluate(a => document.querySelector('[data-action="' + a + '"]').click(), open);
+      if (await cc.$('zz9')) found.push(open); else if (!(await cc.$('.modal'))) found.push(open + ' did not open');
+      await cc.keyboard.press('Escape');
+    }
+    for (const mode of ['A', 'B']) if (await cc.evaluate(m => { WSLSA.preparePrint({ mode: m, orient: 'portrait' }); return !!document.querySelector('#print-root zz9'); }, mode)) found.push('PDF ' + mode);
+    await cc.click('#hero-meta [data-action="why"]');
+    return { found: found.join(', '), code: await cc.textContent('#hero-meta .course') };
+  };
+  const linked = await codeShown('#ed/tp=2848/v=2/k=%3Czz9%3E/s=0-30,4S:LAWS3071::31');
+  check(!linked.found && linked.code === '2848', `an edited pathway should keep its own course code whatever a link gives, got ${JSON.stringify(linked)}`);
+  await cc.evaluate(() => { const s = WSLSA.state(); s.edits['2848|BASE'].code = '<zz9>'; s.edits['2848|BASE'].name = '<zz9>'; localStorage.setItem('wslsa-2027-pathway-explorer:v1', JSON.stringify(s)); });
+  const saved = await codeShown('');
+  check(!saved.found && saved.code === '2848' && await cc.evaluate(() => WSLSA.context().edit === '2848|BASE' && WSLSA.custom().name === 'Bachelor of Laws'), `nor should a saved plan be able to change it, got ${JSON.stringify(saved)}`);
+  const own = await codeShown('#my/tp=2848/v=2/n=%3Czz9%3E/k=%3Czz9%3E/s=0-31');
+  check(!own.found && own.code === '<zz9>', `the course code of a plan of your own should show as it was typed, got ${JSON.stringify(own)}`);
+  check(cc.errors.length === 0, 'course code console errors: ' + cc.errors.join('; '));
+  await cc.close();
 
   // ---------------------------------------------------------------- mobile layout
   const m = await newPage(browser, { viewport: { width: 390, height: 844 } });
@@ -4193,7 +4411,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await hb.evaluate(() => WSLSA.state().cohortFor['2785|BASE'] === 'pre2027'), 'the pathway should remember the Handbook chosen while it is edited');
   await hb.selectOption('#sel-cohort', '2027');
   v = await sum();
-  check(v.cores === '3A 5A 5S' && v.llb === 5 && v.guide === 0 && await hb.evaluate(() => JSON.stringify(WSLSA.custom().slots)) === edited, `switching back should leave the edited pathway exactly as it was, got ${JSON.stringify(v)}`);
+  check(v.cores === '3A 4A 5S' && v.llb === 5 && v.guide === 0 && await hb.evaluate(() => JSON.stringify(WSLSA.custom().slots)) === edited, `switching back should leave the edited pathway exactly as it was, got ${JSON.stringify(v)}`);
   // a completed core stays, LLB Alternates chosen in its place stay, and only spare open slots become cores again
   await hb.selectOption('#sel-cohort', 'pre2027');
   const stands = await hb.evaluate(() => WSLSA.context().slots.filter(x => x.newCore).map(x => x.id));
@@ -4353,7 +4571,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const gap = await hb.evaluate(() => { WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }); const r = document.getElementById('print-root'); return r.querySelectorAll('.pd-year').length + '|' + r.querySelectorAll('.pd-empty').length; });
   check(/^4\|/.test(gap), `the PDF should print the four years in use, got ${gap}`);
   const pd = await hb.evaluate(() => { WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }); const r = document.getElementById('print-root'); return { years: r.querySelectorAll('.pd-year').length, box: (r.querySelector('.pd-unplaced') || {}).textContent || '', bad: /NaN|undefined|\[object/.test(r.textContent) }; });
-  check(pd.years === 4 && /Remaining unplaced subjects · 140 CP still to place/.test(pd.box) && /Autumn 2027: LAWS 4013/.test(pd.box) && /Years 4 and 6 have nothing in them yet/.test(pd.box) && !pd.bad, `the PDF should list what is unplaced under its suggested sessions, got ${JSON.stringify(pd).slice(0, 300)}`);
+  check(pd.years === 4 && /Remaining unplaced subjects · 140 CP still to place/.test(pd.box) && /Autumn 2027: LAWS 4004/.test(pd.box) && /Spring 20\d\d:[^:]*LAWS 4013/.test(pd.box) && /Years 4 and 6 have nothing in them yet/.test(pd.box) && !pd.bad, `the PDF should list what is unplaced under its suggested sessions, got ${JSON.stringify(pd).slice(0, 700)}`);
   // starting an own plan again keeps its Handbook
   await hb.click('[data-action="reset"]');
   const rebuilt = await hb.evaluate(() => { const c = WSLSA.context(); return { cohort: document.getElementById('sel-cohort').value, cores: c.slots.filter(x => ['LAWS 2019', 'LAWS 3099', 'LAWS 3102'].indexOf(x.code) >= 0).length, llb: c.slots.filter(x => x.orig && x.orig.kind === 'llb').length, guide: !!c.guide }; });

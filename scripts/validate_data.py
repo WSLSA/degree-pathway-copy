@@ -4,13 +4,18 @@
 The workbook stores each pathway twice: once flat in `Pathway Data` and once on the degree sheet
 (a template with 'Major slot' placeholders plus a 'Your major, session by session' table). This
 script rebuilds every pathway from the degree sheet and checks it against Pathway Data, then
-checks credit points, advisor notes, choice pools and catalogue coverage. Exit code 1 on failure.
+checks credit points, advisor notes, choice pools and catalogue coverage. Last, it lays the pathways
+out in their recommended order (data/recommended-2027.json) the way build_app.py does and checks what the
+site will show: sessions, credit points, law subjects a session and prerequisites. Exit code 1 on failure.
 """
 import json
 import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import recommended  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "data" / "wslsa-2027.json"
@@ -34,6 +39,98 @@ def sig(s):
 
 def session_value(entry, session):
     return entry["autumn"] if session == "Autumn" else entry["spring"]
+
+
+def is_offered(entry, session):
+    return session_value(entry, session) not in (None, "—")
+
+
+def part_time(rows):
+    """The session each row is in under the part-time view, which spreads a year over two: the first 20 CP of a session
+    go in the earlier of them and the rest in the later one."""
+    at, held, full = {}, Counter(), set()
+    for r in rows:
+        s = (r["year"], r["session"])
+        if s not in full and held[s] + r["cp"] <= 20:
+            held[s] += r["cp"]
+        else:
+            full.add(s)
+        at[r["home"]] = (2 * r["year"] - (0 if s in full else 1)) * 2 + (r["session"] == "Spring")
+    return at
+
+
+def check_order(d, rules):
+    """The pathways as the site shows them, laid out by data/recommended-2027.json."""
+    plan = json.loads((ROOT / "data" / "recommended-2027.json").read_text(encoding="utf-8"))
+    laid = recommended.arrange(d)
+    options = {o["pathwayKey"]: o for o in laid["options"]}
+    unpublished = set()
+    for deg in laid["degrees"]:
+        entries, components = defaultdict(list), defaultdict(list)
+        for c in deg["catalogue"]:
+            entries[c["code"]].append(c)
+            components[c["component"]].append(c)
+        for key in deg["options"]:
+            rows = laid["pathways"][key]
+            what = ("code", "title", "type", "cp", "kind")
+            if sorted((recommended.place(r), *(str(r[k]) for k in what)) for r in d["pathways"][key]) != sorted((r["home"], *(str(r[k]) for k in what)) for r in rows):
+                err(f"{key}: the recommended order does not have the same subjects as the workbook")
+            if options[key]["groupLetter"] is None and deg["pathwayGroups"] > 1:
+                err(f"{key}: no pathway letter, but {deg['code']} has {deg['pathwayGroups']} pathways")
+
+            # ---- credit points and law subjects in each session
+            sessions = defaultdict(list)
+            for r in rows:
+                sessions[(r["year"], r["session"])].append(r)
+            for (y, s), found in list(sessions.items())[:-1]:
+                if sum(r["cp"] for r in found) != 40:
+                    err(f"{key}: Y{y} {s} has {sum(r['cp'] for r in found)} CP")
+            law = [sum(recommended.is_law(r) for r in found) for found in sessions.values()]
+            usual = [2, 2, 2, 2, 4, 4, 4, 4] if deg["code"] == "2848" else [2, 2, 1, 1, 1, 1, 4, 4, 4, 4]
+            if law != usual and not recommended.rule_for(plan["law"], key).get("why"):
+                err(f"{key}: {law} law subjects a session instead of {usual}, with no reason given")
+
+            # ---- every subject in a session it runs in, or one whose sessions are not published yet
+            llb = {c["code"] for r in rows if r["kind"] == "llb" for comp in r["pool"] for c in components[comp]}
+            named = {r["code"] for r in rows if r["kind"] in ("fixed", "option")}
+            for r in rows:
+                where = f"{key} Y{r['year']} {r['session']}"
+                if r["kind"] in ("fixed", "option"):
+                    if r["code"] in entries and not any(is_offered(c, r["session"]) for c in entries[r["code"]]):
+                        err(f"{where}: {r['code']} does not run in {r['session']}")
+                elif r["kind"] == "inline":
+                    if not any(is_offered(c, r["session"]) for o in r["options"] for c in entries[o["code"]]):
+                        err(f"{where}: none of the choices in {r['title']} runs in {r['session']}")
+                elif r["kind"] in ("llb", "pool") and not any(is_offered(c, r["session"]) for comp in r["pool"] for c in components[comp]):
+                    err(f"{where}: {r['title']} has nothing to choose in {r['session']}")
+                code = r.get("suggest")
+                if r["kind"] == "llb" and code not in llb - named:
+                    err(f"{where}: {code}, suggested there, is not one of its LLB Alternates")
+                elif code and not any(is_offered(c, r["session"]) for c in entries[code]):
+                    unpublished.add((code, r["session"]))
+            suggested = [r["suggest"] for r in rows if r["kind"] == "llb"]
+            if len(set(suggested)) != len(suggested):
+                err(f"{key}: an LLB Alternate is suggested twice")
+
+            # ---- what each law subject needs comes before it, full-time and part-time
+            full_time = {r["home"]: r["year"] * 2 + (r["session"] == "Spring") for r in rows}
+            for view, at in (("full-time", full_time), ("part-time", part_time(rows))):
+                placed = {r.get("suggest") or r["code"]: at[r["home"]] for r in rows if r["kind"] in ("fixed", "option", "llb")}
+                for code, k in placed.items():
+                    rule = rules.get(code, {})
+                    for name, late in (("before", 0), ("with", 1)):
+                        for group in rule.get(name, []):
+                            have = [placed[c] for c in group if c in placed]
+                            if have and min(have) >= k + late:
+                                err(f"{key}: {code} comes too early for {' or '.join(group)} in the {view} view")
+                            elif not have and code in named:
+                                err(f"{key}: {code} needs {' or '.join(group)}, which is not in the pathway")
+                    before = sum(r["cp"] for r in rows if at[r["home"]] < k)
+                    if before < rule.get("cp", 0):
+                        err(f"{key}: {code} needs {rule['cp']} CP first and has {before} in the {view} view")
+    for code, session in sorted(unpublished):
+        warn(f"recommended order: {code} is suggested in {session}, where nothing is published for it yet")
+    return len(laid["pathways"])
 
 
 def main():
@@ -211,13 +308,16 @@ def main():
         if not tags or set(tags) - area_ids:
             err(f"practice areas: {code} has unknown or no areas: {tags}")
 
+    laid = check_order(recommended.load(DATA), prereqs["subjects"])
+
     for w in warnings:
         print("WARN ", w)
     for e in errors:
         print("ERROR", e)
     c = d["meta"]["counts"]
     print(f"\nChecked {c['degrees']} degrees, {c['pathways']} pathways, {c['pathwayRows']} rows, "
-          f"{c['catalogueRows']} catalogue rows, {c.get('additionalSubjects', 0)} additional subjects: {len(errors)} errors, {len(warnings)} warnings")
+          f"{c['catalogueRows']} catalogue rows, {c.get('additionalSubjects', 0)} additional subjects and {laid} pathways in their recommended order: "
+          f"{len(errors)} errors, {len(warnings)} warnings")
     sys.exit(1 if errors else 0)
 
 

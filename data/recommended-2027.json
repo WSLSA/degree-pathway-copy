@@ -1,0 +1,133 @@
+{
+  "about": "The order each 2027 pathway is shown in. scripts/recommended.py lays the subjects of data/wslsa-2027.json and data/handbook-degrees.json out by it for build_app.py and validate_data.py, so this file is the one to edit when the recommended pathway changes. A session is a year and a letter, such as 1A for Year 1 Autumn. In law, each list is the law subjects of that session in the order they are shown, and an alternate is an LLB Alternate slot with the subject suggested for it. In moves, a subject goes from its session in the workbook to the one given here, and a choice with no code of its own is named by its place in the workbook, such as 2S4 for the fourth row of Year 2 Spring. Everything not named stays in the session the workbook has it in.",
+  "source": "The suggested full-time pathway for the 2848 Bachelor of Laws starting in Autumn 2027, and the same order carried into the double degrees",
+  "law": [
+    {
+      "for": ["2848"],
+      "rhythm": "Years 1 and 2 have two law subjects and two non-law electives in every session, and Years 3 and 4 are four law subjects a session, the five LLB Alternates among them.",
+      "sessions": {
+        "1A": ["LAWS 1003", "LAWS 1010"],
+        "1S": ["LAWS 2018", "LAWS 2013"],
+        "2A": ["LAWS 2003", "LAWS 2019"],
+        "2S": ["LAWS 2008", "LAWS 3103"],
+        "3A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", {"alternate": "LAWS 4008"}],
+        "3S": ["LAWS 3045", "LAWS 3081", "LAWS 3100", {"alternate": "LAWS 3067"}],
+        "4A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 4003"}],
+        "4S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 2005"}, {"alternate": "LAWS 3071"}]
+      }
+    },
+    {
+      "for": ["2843"],
+      "why": "2843 is 420 CP, so its last two psychology subjects sit in Year 4 and its last two LLB Alternates in Year 6, which is where the University's own sequence has them.",
+      "rhythm": "Year 1 has two law subjects and two from your other degree in each session, Years 2 and 3 have one law subject and three others, Year 4 has three law subjects and one other, and the rest of the degree is law.",
+      "sessions": {
+        "1A": ["LAWS 1003", "LAWS 1010"],
+        "1S": ["LAWS 2018", "LAWS 2013"],
+        "2A": ["LAWS 2003"],
+        "2S": ["LAWS 2008"],
+        "3A": ["LAWS 2019"],
+        "3S": ["LAWS 3103"],
+        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099"],
+        "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100"],
+        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 2005"}],
+        "5S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 4008"}, {"alternate": "LAWS 3067"}],
+        "6A": [{"alternate": "LAWS 4003"}, {"alternate": "LAWS 3071"}]
+      }
+    },
+    {
+      "for": ["2538|0045", "2538|0252"],
+      "why": "Only seven of the other degree's subjects run in Autumn for these two majors and nine run in Spring, so one more law subject goes in Year 2 Autumn and one of the others in Year 4 Spring.",
+      "rhythm": "Year 1 has two law subjects and two from your other degree in each session, Years 2 and 3 have one law subject and three others, and Years 4 and 5 are four law subjects a session. Only seven of this major's subjects run in Autumn, so Year 2 Autumn has two of each and the last of them is in Year 4 Spring.",
+      "sessions": {
+        "1A": ["LAWS 1003", "LAWS 1010"],
+        "1S": ["LAWS 2018", "LAWS 2013"],
+        "2A": ["LAWS 2003", "LAWS 2019"],
+        "2S": ["LAWS 2008"],
+        "3A": [{"alternate": "LAWS 4008"}],
+        "3S": ["LAWS 3103"],
+        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", {"alternate": "LAWS 4003"}],
+        "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100"],
+        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 2005"}],
+        "5S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 3067"}, {"alternate": "LAWS 3071"}]
+      }
+    },
+    {
+      "for": ["*"],
+      "rhythm": "Year 1 has two law subjects and two from your other degree in each session, Years 2 and 3 have one law subject and three others, and Years 4 and 5 are four law subjects a session, the five LLB Alternates among them.",
+      "sessions": {
+        "1A": ["LAWS 1003", "LAWS 1010"],
+        "1S": ["LAWS 2018", "LAWS 2013"],
+        "2A": ["LAWS 2003"],
+        "2S": ["LAWS 2008"],
+        "3A": ["LAWS 2019"],
+        "3S": ["LAWS 3103"],
+        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", {"alternate": "LAWS 4008"}],
+        "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100", {"alternate": "LAWS 3067"}],
+        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 4003"}],
+        "5S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 2005"}, {"alternate": "LAWS 3071"}]
+      }
+    }
+  ],
+  "moves": [
+    {"for": ["2848"], "to": {"4S3": "1A", "3S4": "1S", "3A4": "2A", "4S4": "2A"},
+     "why": "The eight electives sit in Years 1 and 2, two in each session."},
+    {"for": ["2843"], "to": {"HUMN 1052": "3S", "BEHV 3009": "3A", "BEHV 3030": "4S"},
+     "why": "HUMN 1052 runs in both sessions, and the two psychology subjects follow BEHV 1016 and BEHV 1018 wherever they go."},
+    {"for": ["2788"], "to": {"MKTG 1014": "2S", "BUSM 3084": "3A"},
+     "why": "Both run in Autumn and Spring. ECON 1016 stays in Year 1, as FINC 2003 and MKTG 2014 need it."},
+    {"for": ["2752"], "to": {"COMM 1012": "2S", "COMM 3052": "3S"},
+     "why": "COMM 1012 runs in both sessions, and COMM 3052 needs COMM 1044 and 80 CP, which Year 3 has."},
+    {"for": ["2767"], "to": {"WELF 1003": "2S"},
+     "why": "Where the University's own sequence has it."},
+    {"for": ["2766"], "to": {"HUMN 1041": "2S", "CULT 2018": "3S"},
+     "why": "Where the University's own sequence has them."},
+    {"for": ["2768|0128", "2768|0322", "2768|0037", "2768|0325"], "to": {"MATH 1038": "2A", "INFS 2001": "2S", "INFO 3019": "3S", "COMP 3018": "3A"},
+     "why": "The first three are where the University's own sequence has them. COMP 3018 runs in both sessions, and these majors need the room in Year 3 Spring."},
+    {"for": ["2768|0326", "2768|0323", "2768|0324", "2768|0328", "2768|0040", "2768|0329"], "to": {"MATH 1038": "2A", "HUMN 1013": "3S"},
+     "why": "MATH 1038 is where the University's own sequence has it, and HUMN 1013 runs in both sessions."},
+    {"for": ["2800"], "to": {"INFO 1003": "2A", "BUSM 1042": "3S"},
+     "why": "Where the University's own sequence has them, and INFO 3019 still follows INFO 1003."},
+    {"for": ["2758"], "to": {"CULT 1001": "2A", "2A4": "3A"},
+     "why": "CULT 1001 runs in Autumn only, and one Global Politics choice makes room for it."},
+    {"for": ["2537"], "to": {"1S4": "2A"},
+     "why": "The first Arts Major subject, whose session is the student's to choose."},
+    {"for": ["2538|0006", "2538|0010", "2538|0030"], "to": {"1S4": "2S"},
+     "why": "The first subject of the major in each case, all of them Spring subjects."},
+    {"for": ["2538|0002"], "to": {"HUMN 1026": "2S", "2S4": "2A"},
+     "why": "HUMN 1026 runs in Spring only, and HUMN 2068 has no session published yet."},
+    {"for": ["2538|0012"], "to": {"HUMN 2073": "2S", "3A4": "2A", "2S4": "3A"},
+     "why": "Eight of the subjects run in Spring only, so both choices sit in Autumn, with TOUR 3003 after the 160 CP it asks for."},
+    {"for": ["2538|0027"], "to": {"HUMN 1015": "2S", "HUMN 2032": "2A", "HUMN 3063": "3A", "CULT 3016": "3S"},
+     "why": "Keeps the Level 3 subjects in Year 3. HUMN 3063 follows HUMN 1028, and neither it nor CULT 3016 has a session published yet."},
+    {"for": ["2538|0045"], "to": {"1S4": "2S", "2S4": "3S", "3S4": "4S"},
+     "why": "All three run in Spring only, and WELF 3001 needs 80 CP."},
+    {"for": ["2538|0252"], "to": {"1S4": "2S", "2S4": "3S", "3S4": "4S"},
+     "why": "All three run in Spring only."}
+  ],
+  "sessions": {
+    "about": "Where the 2027 Handbook has changed since the workbook was made, for the Law subjects this file names: the 19 core subjects and the five suggested as LLB Alternates. All 24 pages were read on 28 December 2026, and the ones not listed here were the same. A subject with nothing published yet is TBC in the one session it is planned to run in.",
+    "older": {
+      "about": "Where the 2027 Handbook has the pre-2027 law subjects that current students can still take, read on 28 December 2026. ECON 2002 has no 2027 page.",
+      "LAWS 1009": {"autumn": "—", "spring": "PS CA PC ON"},
+      "LAWS 2001": {"autumn": "PS CA", "spring": "PS CA ON"},
+      "LAWS 2004": {"autumn": "PS CA PC ON", "spring": "—"},
+      "LAWS 2015": {"autumn": "PS CA ON", "spring": "—"},
+      "LAWS 4004": {"autumn": "PS CA ON", "spring": "PS CA"},
+      "LAWS 4013": {"autumn": "—", "spring": "PS CA ON"}
+    },
+    "subjects": {
+      "LAWS 1003": {"autumn": "PS CA PC ON", "spring": "PS CA PC ON", "source": "2027 handbook"},
+      "LAWS 2005": {"autumn": "PS PC ON", "spring": "—", "source": "2027 handbook"},
+      "LAWS 2018": {"autumn": "—", "spring": "PS CA ON", "source": "2027 handbook"},
+      "LAWS 2019": {"autumn": "TBC", "spring": "—", "source": "Not yet published"},
+      "LAWS 2020": {"autumn": "TBC", "spring": "—", "source": "Not yet published"},
+      "LAWS 3099": {"autumn": "TBC", "spring": "—", "source": "Not yet published"},
+      "LAWS 3100": {"autumn": "—", "spring": "ON", "source": "2027 handbook"},
+      "LAWS 3101": {"autumn": "PS CA", "spring": "—", "source": "2027 handbook"},
+      "LAWS 3102": {"autumn": "—", "spring": "PS", "source": "2027 handbook"},
+      "LAWS 3103": {"autumn": "—", "spring": "TBC", "source": "Not yet published"},
+      "LAWS 4008": {"autumn": "PS CA ON", "spring": "PS CA", "source": "2027 handbook"},
+      "LAWS 4014": {"autumn": "—", "spring": "PS CA ON", "source": "2027 handbook"}
+    }
+  }
+}
