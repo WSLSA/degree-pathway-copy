@@ -79,10 +79,18 @@ def payload(d):
         "options": [{k: o[k] for k in OPTION_FIELDS} for o in d["options"]],
         "pathways": pathways,
         "extra": [[x["code"], x["title"]] for x in d.get("additionalSubjects", [])],
-        "prereqs": {k: v for k, v in json.loads(PREREQS.read_text(encoding="utf-8")).items() if k != "about"},
+        "prereqs": prereqs(),
         "practice": {k: v for k, v in json.loads(PRACTICE.read_text(encoding="utf-8")).items() if k != "about"},
         "pre2027": pre2027(),
     }
+
+
+def prereqs():
+    """The Handbook's rules for the Law subjects (data/prerequisites.json), without what only a reader of the file needs."""
+    src = json.loads(PREREQS.read_text(encoding="utf-8"))
+    out = {k: src[k] for k in ("source", "equivalent", "unmatched")}
+    out["subjects"] = {code: {k: v for k, v in e.items() if k not in ("title", "old")} for code, e in src["subjects"].items()}
+    return out
 
 
 def pre2027():

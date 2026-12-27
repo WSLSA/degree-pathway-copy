@@ -1,9 +1,695 @@
 {
-  "about": "What the Chain view can show. Add a subject under 'subjects' only after reading its page in the 2027 Handbook: 'requires' is a list of groups, every group must be met, and any one subject in a group meets it. 'sequences' are general orders that are not Handbook rules, shown as Usually first and Usually after. Advisor notes in the workbook are added to these automatically.",
-  "subjects": {
-    "LAWS 3082": { "requires": [["LAWS 1003"], ["LAWS 2003"]], "source": "2027 Handbook" }
+ "about": "Prerequisites of the Law subjects, written by scripts/extract_prereqs.py from a map of the 2027 Handbook's subject pages, so change the map and run it again. 'before' must be completed first and 'with' can be taken in the same session. Each is a list of groups: every group must be met, and any one subject in a group meets it. 'added' marks what the 2027 page of an old subject asks for and the 2024-25 Handbook did not. 'equivalent' holds the pairs the Handbook itself calls equivalent, and 'unmatched' the old subjects that nothing in 2027 replaces.",
+ "source": "2027 Handbook",
+ "read": "27 December 2026",
+ "equivalent": {
+  "LAWS 1007": "LAWS 1003",
+  "LAWS 2015": "LAWS 2020",
+  "LAWS 3026": "LAWS 3014",
+  "LAWS 3074": "LAWS 3106",
+  "LAWS 3053": "LAWS 3104"
+ },
+ "unmatched": ["LAWS 2001"],
+ "subjects": {
+  "JUST 2013": {
+   "title": "Mediation",
+   "before": [
+    ["LAWS 2001"]
+   ],
+   "beforeText": "LAWS 2001"
   },
-  "sequences": [
-    { "first": ["LAWS 1003", "LAWS 1010"], "then": { "area": "LAWS", "levels": [2, 3] } }
-  ]
+  "JUST 3011": {
+   "title": "Issues in the Criminal Justice System",
+   "before": [
+    ["LAWS 2004"]
+   ],
+   "beforeText": "LAWS 2004"
+  },
+  "LAWS 1003": {
+   "title": "Fundamentals of Australian Law"
+  },
+  "LAWS 1009": {
+   "title": "Legal Analysis and Critique",
+   "old": true,
+   "with": [
+    ["LAWS 1003"]
+   ],
+   "withText": "LAWS 1003"
+  },
+  "LAWS 1010": {
+   "title": "Legal Methods",
+   "with": [
+    ["LAWS 1003"]
+   ],
+   "withText": "LAWS 1003"
+  },
+  "LAWS 2001": {
+   "title": "Alternative Dispute Resolution",
+   "old": true,
+   "with": [
+    ["LAWS 1003"]
+   ],
+   "withText": "LAWS 1003"
+  },
+  "LAWS 2003": {
+   "title": "Contracts",
+   "with": [
+    ["LAWS 1003"],
+    ["LAWS 1010", "LAWS 1009"]
+   ],
+   "withText": "LAWS 1003 and (LAWS 1010 or LAWS 1009)"
+  },
+  "LAWS 2004": {
+   "title": "Criminal Law",
+   "old": true,
+   "with": [
+    ["LAWS 1003"],
+    ["LAWS 1009"]
+   ],
+   "withText": "LAWS 1003 and LAWS 1009",
+   "added": [
+    ["LAWS 1009"]
+   ]
+  },
+  "LAWS 2005": {
+   "title": "Financial Services Law",
+   "before": [
+    ["LAWS 3045", "LAWS 2010"]
+   ],
+   "beforeText": "LAWS 3045 or LAWS 2010"
+  },
+  "LAWS 2007": {
+   "title": "First Peoples and the Australian Legal System",
+   "before": [
+    ["LAWS 1003", "LAWS 1009"]
+   ],
+   "beforeText": "LAWS 1003 or LAWS 1009"
+  },
+  "LAWS 2008": {
+   "title": "Government and Public Law",
+   "with": [
+    ["LAWS 1003"],
+    ["LAWS 1009", "LAWS 1010"]
+   ],
+   "withText": "LAWS 1003 and (LAWS 1009 or LAWS 1010)"
+  },
+  "LAWS 2012": {
+   "title": "Regulatory Risk and Compliance",
+   "before": [
+    ["LAWS 1003", "LAWS 1001"],
+    ["LAWS 1003", "LAWS 2010"],
+    ["LAWS 1010", "LAWS 1001", "LAWS 1009"],
+    ["LAWS 1010", "LAWS 2010", "LAWS 1009"]
+   ],
+   "beforeText": "(LAWS 1003 and LAWS 1010) or (LAWS 1001 and LAWS 2010) or (LAWS 1003 and LAWS 1009)"
+  },
+  "LAWS 2013": {
+   "title": "Torts Law",
+   "with": [
+    ["LAWS 1003"],
+    ["LAWS 1010", "LAWS 1009"]
+   ],
+   "withText": "LAWS 1003 and (LAWS 1010 or LAWS 1009)"
+  },
+  "LAWS 2014": {
+   "title": "Bioethics",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 1009", "LAWS 1010"]
+   ],
+   "beforeText": "LAWS 2013 and (LAWS 1009 or LAWS 1010)"
+  },
+  "LAWS 2015": {
+   "title": "Professional Responsibility and Legal Ethics",
+   "old": true,
+   "with": [
+    ["LAWS 1003", "LAWS 1007"]
+   ],
+   "withText": "LAWS 1003 or LAWS 1007"
+  },
+  "LAWS 2017": {
+   "title": "Indonesia: Law, Governance and Culture",
+   "before": [
+    ["LAWS 1003"]
+   ],
+   "beforeText": "LAWS 1003"
+  },
+  "LAWS 2018": {
+   "title": "Criminal Law and Procedure",
+   "with": [
+    ["LAWS 1003"],
+    ["LAWS 1010"]
+   ],
+   "withText": "LAWS 1003 and LAWS 1010"
+  },
+  "LAWS 2019": {
+   "title": "Law and Technology",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1010"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 1010"
+  },
+  "LAWS 2020": {
+   "title": "Legal Ethics",
+   "with": [
+    ["LAWS 1003"]
+   ],
+   "withText": "LAWS 1003",
+   "rule": "240 credit points successfully completed",
+   "cp": 240
+  },
+  "LAWS 3001": {
+   "title": "Advanced Family Law",
+   "before": [
+    ["LAWS 3023"]
+   ],
+   "beforeText": "LAWS 3023"
+  },
+  "LAWS 3002": {
+   "title": "Advanced Torts and Civil Wrongs",
+   "before": [
+    ["LAWS 2013"]
+   ],
+   "beforeText": "LAWS 2013"
+  },
+  "LAWS 3003": {
+   "title": "Advocacy",
+   "with": [
+    ["LAWS 4004"]
+   ],
+   "withText": "LAWS 4004"
+  },
+  "LAWS 3004": {
+   "title": "Anti-Discrimination Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3005": {
+   "title": "Australian Competition Law",
+   "before": [
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2003"
+  },
+  "LAWS 3006": {
+   "title": "Australian Consumer Law",
+   "before": [
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2003"
+  },
+  "LAWS 3007": {
+   "title": "Banking and Securities Law",
+   "before": [
+    ["LAWS 3045"]
+   ],
+   "beforeText": "LAWS 3045"
+  },
+  "LAWS 3011": {
+   "title": "Comparative Law: Legal Systems of the World",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 4015"],
+    ["LAWS 2004"],
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2013 and LAWS 4015 and LAWS 2004 and LAWS 2003"
+  },
+  "LAWS 3014": {
+   "title": "Corporate Governance",
+   "before": [
+    ["LAWS 3045", "LAWS 2010"]
+   ],
+   "beforeText": "LAWS 3045 or LAWS 2010"
+  },
+  "LAWS 3016": {
+   "title": "Elder Law",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2013 and LAWS 2003"
+  },
+  "LAWS 3018": {
+   "title": "Equity & Trusts",
+   "with": [
+    ["LAWS 3082"],
+    ["LAWS 1003"],
+    ["LAWS 1010", "LAWS 1009"]
+   ],
+   "withText": "LAWS 3082 and LAWS 1003 and (LAWS 1010 or LAWS 1009)"
+  },
+  "LAWS 3022": {
+   "title": "Family Dispute Resolution",
+   "before": [
+    ["LAWS 3023"]
+   ],
+   "beforeText": "LAWS 3023"
+  },
+  "LAWS 3023": {
+   "title": "Family Law",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 3082"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 3082"
+  },
+  "LAWS 3027": {
+   "title": "Human Rights Law",
+   "before": [
+    ["LAWS 1003"]
+   ],
+   "beforeText": "LAWS 1003",
+   "rule": "80 credit points of Law subjects",
+   "cp": 80,
+   "law": true
+  },
+  "LAWS 3029": {
+   "title": "Immigration Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3030": {
+   "title": "Information and Data Governance Law and Regulation",
+   "before": [
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2003"
+  },
+  "LAWS 3032": {
+   "title": "Intellectual Property",
+   "before": [
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2003"
+  },
+  "LAWS 3034": {
+   "title": "International Criminal Law",
+   "before": [
+    ["LAWS 2004"]
+   ],
+   "beforeText": "LAWS 2004"
+  },
+  "LAWS 3039": {
+   "title": "Islam, International Law and Human Rights",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3042": {
+   "title": "Jurisprudence",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1009"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 1009"
+  },
+  "LAWS 3044": {
+   "title": "Law and Public Policy",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3045": {
+   "title": "Law of Associations",
+   "before": [
+    ["LAWS 3018"]
+   ],
+   "beforeText": "LAWS 3018"
+  },
+  "LAWS 3046": {
+   "title": "Law of Employment",
+   "before": [
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2003"
+  },
+  "LAWS 3049": {
+   "title": "Media Law",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2013 and LAWS 2008"
+  },
+  "LAWS 3050": {
+   "title": "Medical Law",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 3082"],
+    ["LAWS 2008"],
+    ["LAWS 2004"],
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2013 and LAWS 3082 and LAWS 2008 and LAWS 2004 and LAWS 2003"
+  },
+  "LAWS 3055": {
+   "title": "Planning and Environment Law",
+   "before": [
+    ["LAWS 1003"]
+   ],
+   "beforeText": "LAWS 1003"
+  },
+  "LAWS 3061": {
+   "title": "Public Health Law",
+   "before": [
+    ["LAWS 1003"]
+   ],
+   "beforeText": "LAWS 1003"
+  },
+  "LAWS 3063": {
+   "title": "Public International Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3067": {
+   "title": "Self-Managed Superannuation and Trusts",
+   "before": [
+    ["FINC 3014", "LAWS 3018"]
+   ],
+   "beforeText": "FINC 3014 or LAWS 3018"
+  },
+  "LAWS 3071": {
+   "title": "Wills and Succession",
+   "before": [
+    ["LAWS 3082"]
+   ],
+   "beforeText": "LAWS 3082"
+  },
+  "LAWS 3072": {
+   "title": "Work Health and Safety Law",
+   "before": [
+    ["LAWS 2013"]
+   ],
+   "beforeText": "LAWS 2013"
+  },
+  "LAWS 3076": {
+   "title": "Technology, Innovation and the Law",
+   "rule": "60 credit points completed",
+   "cp": 60
+  },
+  "LAWS 3077": {
+   "title": "Legal Internship",
+   "before": [
+    ["LAWS 2015"],
+    ["LAWS 2004"],
+    ["LAWS 2013"],
+    ["LAWS 2003"],
+    ["LAWS 1009"]
+   ],
+   "beforeText": "LAWS 2015 and LAWS 2004 and LAWS 2013 and LAWS 2003 and LAWS 1009"
+  },
+  "LAWS 3079": {
+   "title": "Law, Economics, Ethics and Change",
+   "rule": "120 credit points completed",
+   "cp": 120
+  },
+  "LAWS 3081": {
+   "title": "Administrative Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3082": {
+   "title": "Property Law",
+   "before": [
+    ["LAWS 2003"],
+    ["LAWS 1003"],
+    ["LAWS 1009", "LAWS 1010"]
+   ],
+   "beforeText": "LAWS 2003 and LAWS 1003 and (LAWS 1009 or LAWS 1010)"
+  },
+  "LAWS 3083": {
+   "title": "Gender and the Law",
+   "rule": "120 credit points completed",
+   "cp": 120
+  },
+  "LAWS 3085": {
+   "title": "Law of War",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3086": {
+   "title": "Managing Legal Risk in Construction Law",
+   "with": [
+    ["LAWS 3088"]
+   ],
+   "withText": "LAWS 3088"
+  },
+  "LAWS 3087": {
+   "title": "Sports Law",
+   "before": [
+    ["LAWS 2003"],
+    ["LAWS 2013"]
+   ],
+   "beforeText": "LAWS 2003 and LAWS 2013"
+  },
+  "LAWS 3088": {
+   "title": "Construction Law",
+   "before": [
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2003"
+  },
+  "LAWS 3089": {
+   "title": "Children's Rights: Local and International",
+   "before": [
+    ["LAWS 2004"],
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2004 and LAWS 2008",
+   "rule": "Offshore intake restricted to expressions of interest"
+  },
+  "LAWS 3090": {
+   "title": "Animal Law",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1009"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 1009",
+   "rule": "80 credit points of Law subjects",
+   "cp": 80,
+   "law": true
+  },
+  "LAWS 3091": {
+   "title": "Globalisation, Law, Governance and Culture",
+   "before": [
+    ["LAWS 1009"]
+   ],
+   "beforeText": "LAWS 1009",
+   "rule": "80 credit points of Law subjects",
+   "cp": 80,
+   "law": true
+  },
+  "LAWS 3096": {
+   "title": "Drug Policy and Law",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 2004"],
+    ["LAWS 1009"],
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 2004 and LAWS 1009 and LAWS 2008"
+  },
+  "LAWS 3097": {
+   "title": "Refugee Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 3098": {
+   "title": "Artificial Intelligence and the Law (UG)",
+   "before": [
+    ["LAWS 1009"],
+    ["LAWS 1003"]
+   ],
+   "beforeText": "LAWS 1009 and LAWS 1003"
+  },
+  "LAWS 3099": {
+   "title": "Global Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008",
+   "rule": "160 credit points completed",
+   "cp": 160
+  },
+  "LAWS 3100": {
+   "title": "Evidence",
+   "before": [
+    ["LAWS 2018"],
+    ["LAWS 2013"]
+   ],
+   "beforeText": "LAWS 2018 and LAWS 2013",
+   "rule": "160 credit points successfully completed",
+   "cp": 160
+  },
+  "LAWS 3101": {
+   "title": "Legal Practice Skills",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1010"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 1010",
+   "rule": "240 credit points completed",
+   "cp": 240
+  },
+  "LAWS 3102": {
+   "title": "Law for the Future",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1010"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 1010",
+   "rule": "240 credit points successfully completed",
+   "cp": 240
+  },
+  "LAWS 3103": {
+   "title": "Civil Procedure",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1010"]
+   ],
+   "beforeText": "LAWS 1003 and LAWS 1010"
+  },
+  "LAWS 3104": {
+   "title": "Moot Court 1",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 4015"],
+    ["LAWS 2003"]
+   ],
+   "beforeText": "LAWS 2013 and LAWS 4015 and LAWS 2003",
+   "rule": "Program restricted (2848, 2849 or related double degrees); permission required"
+  },
+  "LAWS 3105": {
+   "title": "Moot Court 2",
+   "before": [
+    ["LAWS 3104", "LAWS 3053"]
+   ],
+   "beforeText": "LAWS 3104 or LAWS 3053",
+   "rule": "Program restricted (2848, 2849 or related double degrees); permission required"
+  },
+  "LAWS 3106": {
+   "title": "Judicial Internship",
+   "before": [
+    ["LAWS 2015", "LAWS 2020"],
+    ["LAWS 2004", "LAWS 2018"],
+    ["LAWS 1009", "LAWS 1010"]
+   ],
+   "beforeText": "(LAWS 2015 or LAWS 2020) and (LAWS 2004 or LAWS 2018) and (LAWS 1009 or LAWS 1010)",
+   "rule": "Program restricted (2848, 2849 or related double degrees); permission required"
+  },
+  "LAWS 4003": {
+   "title": "Advanced Taxation Law",
+   "before": [
+    ["LAWS 4008", "LAWS 3070"]
+   ],
+   "beforeText": "LAWS 4008 or LAWS 3070"
+  },
+  "LAWS 4004": {
+   "title": "Criminal Procedure and Evidence",
+   "old": true,
+   "before": [
+    ["LAWS 2004"]
+   ],
+   "beforeText": "LAWS 2004",
+   "with": [
+    ["LAWS 1003"]
+   ],
+   "withText": "LAWS 1003",
+   "added": [
+    ["LAWS 1003"]
+   ]
+  },
+  "LAWS 4007": {
+   "title": "International Environmental Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 4008": {
+   "title": "Revenue Law",
+   "before": [
+    ["LAWS 2008"]
+   ],
+   "beforeText": "LAWS 2008"
+  },
+  "LAWS 4010": {
+   "title": "Designing Law Apps for Access to Justice",
+   "rule": "120 credit points completed",
+   "cp": 120
+  },
+  "LAWS 4012": {
+   "title": "First Nations Peoples' Access to Justice Clinic",
+   "before": [
+    ["LAWS 2015"],
+    ["LAWS 2004"]
+   ],
+   "beforeText": "LAWS 2015 and LAWS 2004",
+   "rule": "180 credit points completed",
+   "cp": 180
+  },
+  "LAWS 4014": {
+   "title": "Remedies",
+   "before": [
+    ["LAWS 3018"]
+   ],
+   "beforeText": "LAWS 3018"
+  },
+  "LAWS 4015": {
+   "title": "Constitutional Law",
+   "before": [
+    ["LAWS 2008"],
+    ["LAWS 1003", "LAWS 1010"]
+   ],
+   "beforeText": "LAWS 2008 and (LAWS 1003 or LAWS 1010)"
+  },
+  "LAWS 4016": {
+   "title": "Legal Research and Methodology",
+   "before": [
+    ["LAWS 1003"],
+    ["LAWS 1010", "LAWS 1009"]
+   ],
+   "beforeText": "(LAWS 1003 and LAWS 1010) or (LAWS 1003 and LAWS 1009)",
+   "rule": "160 credit points of Law subjects",
+   "cp": 160,
+   "law": true
+  },
+  "LAWS 4017": {
+   "title": "Access to Justice Clinic",
+   "before": [
+    ["LAWS 2013"],
+    ["LAWS 2003"],
+    ["LAWS 2015", "LAWS 2020"],
+    ["LAWS 2004", "LAWS 2018"]
+   ],
+   "beforeText": "LAWS 2013 and LAWS 2003 and (LAWS 2015 or LAWS 2020) and (LAWS 2004 or LAWS 2018)",
+   "rule": "160 credit points of Law subjects",
+   "cp": 160,
+   "law": true
+  },
+  "LAWS 4018": {
+   "title": "Private Equity Deals (UG)",
+   "before": [
+    ["LAWS 2003"],
+    ["LAWS 3045"]
+   ],
+   "beforeText": "LAWS 2003 and LAWS 3045"
+  }
+ }
 }

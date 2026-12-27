@@ -931,12 +931,11 @@ async function renderPdf(page, key, mode, orient, file) {
   const reopened = await pr.evaluate(() => window.WSLSA ? { mode: WSLSA.state().mode, start: WSLSA.custom() && WSLSA.custom().start, cards: document.querySelectorAll('#grid .subj').length } : null);
   check(!!reopened && reopened.mode === 'custom' && reopened.start === 2024 && reopened.cards === pre.slots.length && pr.errors.length === 0, `the page should open with a saved plan that has past years, got ${JSON.stringify(reopened)} ${pr.errors.join('; ')}`);
   check(JSON.stringify(await prPlan()) === JSON.stringify(pre), 'reopening the page should keep the plan as it was');
-  // either code of a pair meets the general order: LAWS 1009 is Usually first for a later Law subject
+  // a rule that takes either code of a pair is met by the one in the plan: LAWS 1009 for LAWS 3018
   const eqId = await pr.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 3018').id);
   await pr.click(`#slot-${eqId} .chain-btn`);
-  const firsts = await pr.$$eval('[data-xray="Usually first"]', e => e.map(x => x.querySelector('code') ? x.querySelector('code').textContent : x.dataset.slot));
   const legal = await pr.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 1009').id);
-  check(await pr.$eval(`#slot-${legal}`, e => e.getAttribute('data-xray')) === 'Usually first', `LAWS 1009 should count as LAWS 1010 in the general order, got ${JSON.stringify(firsts)}`);
+  check(await pr.$eval(`#slot-${legal}`, e => e.getAttribute('data-xray')) === 'Corequisite', 'LAWS 1009 should be a corequisite of LAWS 3018 in place of LAWS 1010');
   await pr.keyboard.press('Escape');
   // the same files with subjects in progress left open
   await pr.click('[data-action="progress-open"]');
@@ -1211,7 +1210,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(/^40 \/ 400/.test((await ux.textContent('#progress-num')).trim()) && await ux.textContent('#year-1 .session[data-s="Autumn"] [data-action="session-done"]') === 'Unmark all' && /Spring 2027/.test(await ux.textContent('#next')), 'marking a session should update its button, the counters and Next to enrol in place');
   await ux.click('#year-1 .session[data-s="Autumn"] [data-action="session-done"]');
 
-  // ---------------------------------------------------------------- prerequisite chain: sourced rules, and a labelled general order
+  // ---------------------------------------------------------------- prerequisite chain: the Handbook's own rules
   const property = await slotOf(ux, 'LAWS 3082');
   const contracts = await slotOf(ux, 'LAWS 2003');
   const torts = await slotOf(ux, 'LAWS 2013');
@@ -1226,8 +1225,8 @@ async function renderPdf(page, key, mode, orient, file) {
   await rest(`#slot-${first} .subj-title`);
   await ux.waitForTimeout(320);
   const down = await ux.evaluate(([a, b]) => [a, b].map(i => document.getElementById('slot-' + i).getAttribute('data-xray')), [property, torts]);
-  check(down[0] === 'Unlocks' && down[1] === 'Usually after', `hovering LAWS 1003 should show Unlocks for a rule and Usually after for the general order, got ${JSON.stringify(down)}`);
-  check(/not a Handbook rule/.test(await ux.textContent('#xray-note')), 'the general order should say it is not a Handbook rule');
+  check(down[0] === 'Unlocks' && down[1] === 'Unlocks', `hovering LAWS 1003 should show what it unlocks, got ${JSON.stringify(down)}`);
+  check(!/Usually/.test(await ux.content()), 'the old general order should be gone, as the Handbook has the real rules');
   await ux.mouse.move(2, 2);
   await ux.waitForTimeout(160);
   check(!(await ux.$('#grid.is-xray')) && await ux.isHidden('#xray-note'), 'moving away should clear the chain');
@@ -1235,9 +1234,80 @@ async function renderPdf(page, key, mode, orient, file) {
   await ux.click(`#slot-${torts} .chain-btn`);
   await ux.mouse.move(2, 2);
   await ux.waitForTimeout(160);
-  check(await ux.$eval(`#slot-${first}`, e => e.getAttribute('data-xray')) === 'Usually first' && await ux.$eval(`#slot-${torts} .chain-btn`, e => e.getAttribute('aria-pressed')) === 'true', 'a Chain button should pin the view through pointer moves');
+  check(await ux.$eval(`#slot-${first}`, e => e.getAttribute('data-xray')) === 'Corequisite' && await ux.$eval(`#slot-${torts} .chain-btn`, e => e.getAttribute('aria-pressed')) === 'true', 'a Chain button should pin the view through pointer moves');
   await ux.keyboard.press('Escape');
   check(!(await ux.$('#grid.is-xray')) && await ux.$eval(`#slot-${torts} .chain-btn`, e => e.getAttribute('aria-pressed')) === 'false', 'Esc should clear a pinned chain');
+
+  // every Law subject of every pathway shows the rules in data/prerequisites.json, and nothing else, as its first links
+  const RULES = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'prerequisites.json'), 'utf8'));
+  const chains = await ux.evaluate(() => {
+    const was = WSLSA.context().key;
+    const out = WSLSA.keys().map(key => {
+      WSLSA.select(key);
+      const c = WSLSA.context();
+      return { key, plan: c.slots.filter(s => s.code && !s.pending).map(s => s.code), cards: c.slots.filter(s => /^LAWS /.test(s.code || '') && !s.pending).map(s => {
+        const b = document.querySelector('#slot-' + s.id + ' .chain-btn');
+        if (!b) return { code: s.code };
+        b.click();
+        const links = [...document.querySelectorAll('#grid [data-xray]')].map(e => [c.byId[e.dataset.slot].code, e.getAttribute('data-xray')]);
+        const note = document.getElementById('xray-note').innerText;
+        b.click();
+        return { code: s.code, links, note };
+      }) };
+    });
+    WSLSA.select(was);
+    return out;
+  });
+  const wrong = [];
+  chains.forEach(p => p.cards.forEach(card => {
+    const rule = RULES.subjects[card.code];
+    if (!rule) return;
+    const want = {};
+    [['with', 'Corequisite'], ['before', 'Prerequisite']].forEach(([k, label]) => (rule[k] || []).forEach(g => g.filter(x => p.plan.includes(x)).forEach(x => { want[x] = label; })));
+    const got = Object.fromEntries((card.links || []).filter(l => /requisite/.test(l[1])).map(l => [l[0], l[1].split(',')[0]]));
+    if (JSON.stringify(Object.entries(want).sort()) !== JSON.stringify(Object.entries(got).sort())) wrong.push(p.key + ' ' + card.code + ' ' + JSON.stringify(got));
+    ['before', 'with'].forEach(k => { if (rule[k] && !(card.note || '').includes(rule[k + 'Text'])) wrong.push(p.key + ' ' + card.code + ' does not say ' + rule[k + 'Text']); });
+    if (rule.rule && !(card.note || '').includes(rule.rule)) wrong.push(p.key + ' ' + card.code + ' does not say ' + rule.rule);
+  }));
+  check(chains.length === 49 && chains.reduce((n, p) => n + p.cards.length, 0) > 900 && !wrong.length, `each Law subject in each degree should show the Handbook's rules, got ${wrong.length}: ${wrong.slice(0, 4).join('; ')}`);
+  const llbCard = (key, code) => chains.find(p => p.key === key).cards.find(x => x.code === code);
+  const link = (key, code, to) => (llbCard(key, code).links.find(l => l[0] === to) || [])[1];
+  check(link('2848|BASE', 'LAWS 4015', 'LAWS 1003') === 'Prerequisite, either one' && link('2848|BASE', 'LAWS 3045', 'LAWS 3082') === 'Earlier in chain' && link('2848|BASE', 'LAWS 2003', 'LAWS 3045') === 'Later in chain', 'the chain should tell a direct rule from the rest of the chain, and say when either subject will do');
+  check(link('2768|0128', 'LAWS 2018', 'LAWS 1010') === 'Corequisite, too late' && /LAWS 1010 should come before it or in the same session/.test(llbCard('2768|0128', 'LAWS 2018').note), 'a corequisite placed later should say so');
+  check(/240 credit points[^]*This plan has 80 credit points before it, not 240/.test(llbCard('2848|BASE', 'LAWS 2020').note), 'a credit point rule the plan does not meet yet should say so');
+
+  // LLB Alternates go by the same rules: an old subject named alone is to check, and one with nothing in the plan says what it needs
+  const altPage = await newPage(browser, { viewport: { width: 1280, height: 900 } });
+  await altPage.goto(APP);
+  const alts = await altPage.evaluate(codes => {
+    const st = WSLSA.state();
+    const ids = WSLSA.context().slots.filter(s => s.kind === 'llb').map(s => s.id).reverse();
+    st.picks = { '2848|BASE': {} };
+    codes.forEach((c, i) => { st.picks['2848|BASE'][ids[i]] = { code: c, title: c }; });
+    return st;
+  }, ['LAWS 3034', 'JUST 2013', 'LAWS 3086', 'LAWS 3053', 'LAWS 2007']);
+  await altPage.evaluate(st => localStorage.setItem('wslsa-2027-pathway-explorer:v1', JSON.stringify(st)), alts);
+  await altPage.reload();
+  const altChain = async code => {
+    const id = await altPage.evaluate(c => WSLSA.context().slots.find(s => s.code === c).id, code);
+    await altPage.$eval(`#slot-${id} .chain-btn`, b => b.click());
+    const got = await altPage.evaluate(() => ({ note: document.getElementById('xray-note').innerText, links: Object.fromEntries([...document.querySelectorAll('#grid [data-xray]')].map(e => [WSLSA.context().byId[e.dataset.slot].code, e.getAttribute('data-xray')])) }));
+    await altPage.$eval(`#slot-${id} .chain-btn`, b => b.click());
+    return got;
+  };
+  const crim = await altChain('LAWS 3034');
+  check(crim.links['LAWS 2018'] === 'Prerequisite, to check' && /names LAWS 2004 and this plan has LAWS 2018, so check with the School of Law/.test(crim.note), `an old subject met by its replacement should be marked to check, got ${JSON.stringify(crim)}`);
+  check(/asks for LAWS 2001, a pre-2027 subject that is not in this plan, so ask the School of Law/.test((await altChain('JUST 2013')).note), 'an old subject with no replacement should say to ask the School of Law');
+  check(/Before or in the same session: LAWS 3088[^]*LAWS 3088 is not in this plan yet/.test((await altChain('LAWS 3086')).note), 'a corequisite the plan does not have should say so');
+  const moot = await altChain('LAWS 3053');
+  check(/permission required[^]*by its entry for LAWS 3104/.test(moot.note) && /^Prerequisite/.test(moot.links['LAWS 4015']), `LAWS 3053 should go by its equivalent, LAWS 3104, got ${JSON.stringify(moot)}`);
+  check((await altChain('LAWS 2007')).links['LAWS 1003'] === 'Prerequisite' && !/requisite/.test((await altChain('LAWS 2007')).links['LAWS 1010'] || ''), 'what the Handbook names should come before a replacement for its other option');
+  // a pre-2027 subject keeps the order of its own Handbook
+  await altPage.selectOption('#sel-cohort', 'pre2027');
+  const old = await altChain('LAWS 2004');
+  check(old.links['LAWS 1009'] === 'Corequisite' && /2024-25 Handbook did not ask for LAWS 1009/.test(old.note), `LAWS 2004 should not call LAWS 1009 late, as its own Handbook did not ask for it, got ${JSON.stringify(old)}`);
+  check(altPage.errors.length === 0, 'the chains should run without errors: ' + altPage.errors.join('; '));
+  await altPage.close();
 
   // ---------------------------------------------------------------- commute check
   const commute = lists => ux.evaluate(l => WSLSA.commute(l).replace(/<[^>]+>/g, ''), lists);
@@ -2845,8 +2915,9 @@ async function renderPdf(page, key, mode, orient, file) {
               if (sess === 'Summer') problems.push(label + ': ' + x.code + ' in Summer without Fast-Track');
               if (x.list.indexOf(sess) < 0) problems.push(label + ': ' + x.code + ' in ' + sess + ', runs in ' + x.list.join(' '));
               (r.groups[x.code] || []).forEach(g => {
-                const known = g.filter(p => at[p] != null);
-                if (known.length && !known.some(p => at[p] < x.k)) problems.push(label + ': ' + x.code + ' at ' + x.k + ' before ' + g.join('/'));
+                const sure = g.sure.filter(p => at[p] != null);
+                const known = sure.length ? sure : g.any.filter(p => at[p] != null);
+                if (!g.added && known.length && !known.some(p => (g.same ? at[p] <= x.k : at[p] < x.k))) problems.push(label + ': ' + x.code + ' at ' + x.k + ' before ' + g.any.join('/'));
               });
             });
             Object.keys(per).forEach(k => { if (per[k] > load && r.rows.filter(x => !x.locked && x.k === +k).length > 1) problems.push(label + ': ' + per[k] + ' CP at ' + k); });

@@ -178,16 +178,27 @@ def main():
     # ---- prerequisites shown by the Chain view: every code must be a real subject
     prereqs = json.loads((Path(__file__).resolve().parent.parent / "data" / "prerequisites.json").read_text(encoding="utf-8"))
     known = workbook_codes | set(codes)
+    # the map also holds subjects too new for the catalogue, and older ones the 2027 pages still name
+    named = known | set(prereqs["subjects"]) | set(prereqs["equivalent"]) | {"LAWS 1007"}
+    if not prereqs.get("source"):
+        err("prerequisites: no source")
     for code, entry in prereqs["subjects"].items():
-        if not entry.get("source"):
-            err(f"prerequisites: {code} has no source")
-        for c in [code] + [p for group in entry["requires"] for p in group]:
-            if c not in known:
-                err(f"prerequisites: {c} is not a known subject")
-    for seq in prereqs["sequences"]:
-        for c in seq["first"]:
-            if c not in known:
-                err(f"prerequisites: sequence subject {c} is not a known subject")
+        for key in ("before", "with"):
+            for c in [p for group in entry.get(key, []) for p in group]:
+                if c not in named:
+                    err(f"prerequisites: {c}, named by {code}, is not a known subject")
+                if c == code:
+                    err(f"prerequisites: {code} names itself")
+            if bool(entry.get(key)) != bool(entry.get(key + "Text")):
+                err(f"prerequisites: {code} has {key} without its wording, or the other way round")
+            if set(re.findall(r"[A-Z]{4} \d{4}", entry.get(key + "Text", ""))) != {c for g in entry.get(key, []) for c in g}:
+                err(f"prerequisites: the {key} groups of {code} do not match their wording")
+    # every Law subject a degree lists, core or alternate, has its rules here, under its own code or its equivalent
+    twins = dict(prereqs["equivalent"], **{b: a for a, b in prereqs["equivalent"].items()})
+    for g in d["degrees"]:
+        for r in g["catalogue"]:
+            if r["code"].startswith("LAWS ") and "Testamur" not in r["component"] and r["code"] not in prereqs["subjects"] and twins.get(r["code"]) not in prereqs["subjects"]:
+                err(f"prerequisites: {r['code']} in {g['code']} has no entry")
 
     # ---- practice areas: real subjects, real areas, and every LLB Alternate looked at
     practice = json.loads((Path(__file__).resolve().parent.parent / "data" / "practice-areas.json").read_text(encoding="utf-8"))

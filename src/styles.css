@@ -558,10 +558,12 @@ mark { padding: 0 1px; background: var(--mark-bg); color: var(--mark-ink); }
 .subj.is-match, .subj.is-track { background: var(--gold-tint); }
 .subj.xray-self { box-shadow: 0 0 0 2px var(--crimson); }
 .subj[data-xray] { --x: var(--gold); box-shadow: 0 0 0 2px var(--x); }
-.subj[data-xray="Unlocks"] { --x: var(--fill-major); }
-.subj[data-xray^="Usually"] { --x: var(--fill-nonlaw); }
+.subj[data-xray^="Unlocks"] { --x: var(--fill-major); }
+.subj[data-xray$="in chain"] { --x: var(--fill-nonlaw); }
 .subj[data-xray]::after { content: attr(data-xray); position: absolute; top: -11px; right: 34px; z-index: 2; padding: 1px 8px; border-radius: 2px; background: var(--x); color: #fff; font-weight: 600; font-size: 12px; pointer-events: none; }
-.subj[data-xray="Prerequisite"]::after { color: var(--on-gold); }
+.subj:is([data-xray^="Prerequisite"], [data-xray^="Corequisite"])::after { color: var(--on-gold); }
+.subj[data-xray*=", too "] { --x: #A3123A; }
+.subj[data-xray*=", too "]::after { color: #fff; }
 
 /* dragging a subject to another session, or onto another subject */
 .subj[draggable="true"]:active { cursor: grabbing; }
@@ -889,6 +891,10 @@ table.cat tr.in-plan td.c-plan { background: linear-gradient(var(--gold-tint), v
 .toast-action { min-height: 24px; margin-left: 14px; padding: 0; border: 0; background: none; color: var(--gold-soft); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 html[data-theme="dark"] #toast, html[data-theme="dark"] #xray-note { box-shadow: 0 0 0 1px var(--hairline-2); }
 #xray-note { position: fixed; left: 16px; bottom: calc(var(--foot-h) + 16px); z-index: 50; max-width: min(480px, calc(100vw - 32px)); padding: 11px 15px; border-radius: 3px; background: var(--dark); color: #fff; font-size: 14px; line-height: 1.45; }
+#xray-note p { margin: 0 0 3px; }
+#xray-note .xn-head { margin-bottom: 5px; }
+#xray-note .xn-warn { margin: 5px 0; padding-left: 10px; border-left: 3px solid var(--gold); font-weight: 600; }
+#xray-note .xn-from { margin: 5px 0 0; font-size: 12.5px; opacity: .8; }
 #toast.show ~ #xray-note { bottom: calc(var(--foot-h) + 84px); }
 .enq { position: fixed; right: max(18px, env(safe-area-inset-right, 0px)); bottom: calc(var(--foot-h) + max(18px, env(safe-area-inset-bottom, 0px))); z-index: 48; }
 .enq-pill { display: inline-flex; align-items: center; gap: 9px; min-height: 38px; padding: 6px 13px; border: 0; border-radius: 3px; background: var(--gold); color: var(--on-gold); font-weight: 600; font-size: 14px; box-shadow: 0 6px 18px -6px rgba(30, 29, 32, .5); }

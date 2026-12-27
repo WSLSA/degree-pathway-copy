@@ -8,7 +8,7 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const RAW = JSON.parse($('#wslsa-data').textContent);
   const META = RAW.meta;
-  const PREREQS = RAW.prereqs || { subjects: {}, sequences: [] };
+  const PREREQS = RAW.prereqs;
   const PRACTICE = RAW.practice || { areas: [], subjects: {} };
   const CAMPUS_NAMES = Object.assign({}, META.campuses, { TBC: 'Session not yet published for 2027' });
   const PRIMARY_CAMPUSES = ['PS', 'CA', 'PC', 'HA', 'BC', 'PE', 'LC'];
@@ -3561,25 +3561,44 @@
   }
 
   // ======================================================================== prerequisite chain
-  // Only what has a source is shown as a rule: the 2027 Handbook entries in data/prerequisites.json and the
-  // data's advisor notes. Its general sequences are labelled Usually first and Usually after instead.
-  const REQUIRES = {};
-  const REQUIRED_BY = {};
+  // Only what has a source is shown: the 2027 Handbook's rules for the Law subjects in data/prerequisites.json, and the
+  // data's advisor notes for the rest. A rule is a list of groups. Every group must be met, and any one subject in a
+  // group meets it, before the subject or, for a 'same' group, in the same session at the latest.
   const REQ_GROUPS = {};
-  // a pre-2027 subject meets what its 2027 replacement meets, and the other way round
-  function addRequirement(code, group, source) {
-    const wide = [];
-    group.forEach(function (p) { sameAs(p).forEach(function (q) { if (wide.indexOf(q) < 0) wide.push(q); }); });
-    sameAs(code).forEach(function (c) {
-      (REQ_GROUPS[c] = REQ_GROUPS[c] || []).push(wide);
-      wide.forEach(function (p) {
-        (REQUIRES[c] = REQUIRES[c] || []).push({ code: p, source: source });
-        (REQUIRED_BY[p] = REQUIRED_BY[p] || []).push({ code: c, source: source });
-      });
+  const REQUIRED_BY = {};
+  const RULE_FROM = {}; // a subject that goes by the rule of the one it is paired with, such as LAWS 4013 by LAWS 3103
+  const EQUIVALENT = {};
+  Object.keys(PREREQS.equivalent).forEach(function (a) { const b = PREREQS.equivalent[a]; EQUIVALENT[a] = b; EQUIVALENT[b] = a; });
+  // The subjects that meet a requirement for one: itself and what the Handbook calls its equivalent for certain, and
+  // the subject that replaced it (or that it replaced) as something to check, as the Handbook does not name that one.
+  function meets(code) {
+    const out = [{ code: code, sure: true }];
+    if (EQUIVALENT[code]) out.push({ code: EQUIVALENT[code], sure: true });
+    if (PREREQS.unmatched.indexOf(code) < 0) sameAs(code).forEach(function (q) { if (!out.some(function (x) { return x.code === q; })) out.push({ code: q, sure: false }); });
+    return out;
+  }
+  function addRequirement(code, names, same, source, added) {
+    const group = { names: names, same: same, source: source, added: !!added, sure: [], any: [] };
+    names.forEach(function (n) { meets(n).forEach(function (m) { if (m.sure && group.sure.indexOf(m.code) < 0) group.sure.push(m.code); }); });
+    names.forEach(function (n) { meets(n).forEach(function (m) { if (m.code !== code && group.any.indexOf(m.code) < 0) group.any.push(m.code); }); });
+    (REQ_GROUPS[code] = REQ_GROUPS[code] || []).push(group);
+    group.any.forEach(function (p) {
+      const list = REQUIRED_BY[p] = REQUIRED_BY[p] || [];
+      const known = list.find(function (e) { return e.code === code; });
+      if (!known) list.push({ code: code, same: same });
+      else if (!same) known.same = false;
     });
   }
+  function ruleOf(code) { return PREREQS.subjects[RULE_FROM[code] || code] || null; }
   Object.keys(PREREQS.subjects).forEach(function (code) {
-    PREREQS.subjects[code].requires.forEach(function (group) { addRequirement(code, group, PREREQS.subjects[code].source); });
+    [code, EQUIVALENT[code]].concat(sameAs(code)).forEach(function (c) { if (c && c !== code && !PREREQS.subjects[c] && !RULE_FROM[c]) RULE_FROM[c] = code; });
+  });
+  Object.keys(PREREQS.subjects).concat(Object.keys(RULE_FROM)).forEach(function (code) {
+    const r = ruleOf(code);
+    // something an old subject's 2027 page added, which the student's own Handbook may not ask for
+    const added = function (g) { return (r.added || []).some(function (a) { return a.join() === g.join(); }); };
+    (r.before || []).forEach(function (g) { addRequirement(code, g, false, PREREQS.source, added(g)); });
+    (r.with || []).forEach(function (g) { addRequirement(code, g, true, PREREQS.source, added(g)); });
   });
   const NOTED = {};
   DEGREES.forEach(function (d) {
@@ -3587,42 +3606,78 @@
       const k = n.subject + '<' + n.prereq;
       if (!n.subject || !n.prereq || NOTED[k]) return;
       NOTED[k] = 1;
-      addRequirement(n.subject, [n.prereq], 'Advisor note');
+      addRequirement(n.subject, [n.prereq], false, 'Advisor note');
     });
   });
-  // the general order takes a pre-2027 subject in place of the 2027 subject that replaced it
-  PREREQS.sequences.forEach(function (seq) {
-    seq.first = seq.first.reduce(function (all, c) { sameAs(c).forEach(function (q) { if (all.indexOf(q) < 0) all.push(q); }); return all; }, []);
-  });
-  function followsSequence(code, seq) { return code.indexOf(seq.then.area + ' ') === 0 && seq.then.levels.indexOf(+code.charAt(5)) >= 0; }
-  // what a subject leads back to and on to, across the whole chain, limited to subjects in this plan
-  function chainOf(code, ctx) {
-    const walk = function (map) {
-      const seen = {};
-      const stack = [code];
-      while (stack.length) {
-        (map[stack.pop()] || []).forEach(function (e) {
-          if (seen[e.code]) return;
-          seen[e.code] = e.source;
-          stack.push(e.code);
-        });
-      }
-      return seen;
-    };
-    const up = walk(REQUIRES);
-    const down = walk(REQUIRED_BY);
-    const first = {};
-    const then = {};
-    PREREQS.sequences.forEach(function (seq) {
-      if (seq.first.indexOf(code) >= 0) Object.keys(ctx.used).forEach(function (c) { if (c !== code && followsSequence(c, seq)) then[c] = 1; });
-      else if (followsSequence(code, seq)) seq.first.forEach(function (c) { first[c] = 1; });
+  // the subjects in a plan that meet a group: those that do for certain or, with none, those to check
+  function metBy(g, inPlan) {
+    const sure = g.sure.filter(function (p) { return inPlan[p]; });
+    return sure.length ? sure : g.any.filter(function (p) { return inPlan[p]; });
+  }
+  // What a subject in this plan leads straight back to (near) and what those lead back to (far). Where the plan holds
+  // one of the subjects a group allows, only that one is followed; otherwise the chain runs on through those it names.
+  function chainUp(code, ctx) {
+    ctx.chains = ctx.chains || {};
+    if (ctx.chains[code]) return ctx.chains[code];
+    const near = {};
+    (REQ_GROUPS[code] || []).forEach(function (g) {
+      const have = metBy(g, ctx.used);
+      have.forEach(function (p) {
+        const e = near[p] = near[p] || { same: true, sure: true, either: true };
+        if (!g.same) e.same = false;
+        if (g.sure.indexOf(p) < 0) e.sure = false;
+        if (have.length < 2) e.either = false;
+      });
     });
-    const inPlan = function (o, not) { return Object.keys(o).filter(function (c) { return ctx.used[c] && !(not && not[c]); }); };
-    const c = { up: inPlan(up), down: inPlan(down), first: inPlan(first, up), then: inPlan(then, down), sources: {} };
-    c.up.forEach(function (x) { c.sources[up[x]] = 1; });
-    c.down.forEach(function (x) { c.sources[down[x]] = 1; });
-    c.count = c.up.length + c.down.length + c.first.length + c.then.length;
-    return c;
+    const far = {};
+    const seen = {};
+    const stack = [code];
+    while (stack.length) {
+      const x = stack.pop();
+      if (seen[x]) continue;
+      seen[x] = 1;
+      if (x !== code && ctx.used[x] && !near[x]) far[x] = 1;
+      (REQ_GROUPS[x] || []).forEach(function (g) {
+        const have = metBy(g, ctx.used);
+        (have.length ? have : g.names).forEach(function (p) { stack.push(p); });
+      });
+    }
+    return (ctx.chains[code] = { near: near, far: far });
+  }
+  // The groups of a subject that the plan does not meet in time, given where each session falls in the view shown
+  function unmetGroups(s, ctx, places) {
+    if (s.done) return [];
+    const at = function (p) { return Math.min.apply(null, ctx.used[p].map(function (id) { return ctx.byId[id].done ? -1 : places[id]; })); };
+    return (REQ_GROUPS[s.code] || []).map(function (g) {
+      const have = metBy(g, ctx.used);
+      if (have.some(function (p) { return g.same ? at(p) <= places[s.id] : at(p) < places[s.id]; })) return null;
+      return { group: g, late: have };
+    }).filter(Boolean);
+  }
+  function isLawSlot(s) { return s.pending || !s.code ? (s.orig || s).kind === 'llb' : /^LAWS /.test(s.code); }
+  // the credit points a plan has finished before a session, counting what is planned for the sessions before it
+  function cpBefore(ctx, places, k, lawOnly) {
+    return sumCP(ctx.slots.filter(function (s) { return (s.done || places[s.id] < k) && (!lawOnly || isLawSlot(s)); }));
+  }
+  function chainOf(s, ctx, places) {
+    const up = chainUp(s.code, ctx);
+    const unmet = unmetGroups(s, ctx, places);
+    const labels = {};
+    Object.keys(up.far).forEach(function (x) { labels[x] = 'Earlier in chain'; });
+    Object.keys(ctx.used).forEach(function (x) {
+      if (x === s.code) return;
+      const c = chainUp(x, ctx);
+      if (c.far[s.code]) labels[x] = 'Later in chain';
+      if (!c.near[s.code]) return;
+      const early = ctx.used[x].some(function (id) { return unmetGroups(ctx.byId[id], ctx, places).some(function (u) { return !u.group.added && u.late.indexOf(s.code) >= 0; }); });
+      labels[x] = 'Unlocks' + (early ? ', too early' : '');
+    });
+    Object.keys(up.near).forEach(function (x) {
+      const e = up.near[x];
+      const late = unmet.some(function (u) { return !u.group.added && u.late.indexOf(x) >= 0; });
+      labels[x] = (e.same ? 'Corequisite' : 'Prerequisite') + (late ? ', too late' : e.either ? ', either one' : e.sure ? '' : ', to check');
+    });
+    return { labels: labels, near: up.near, unmet: unmet };
   }
   function xrayClear() {
     const grid = $('#grid');
@@ -3633,39 +3688,69 @@
     $('#xray-note').hidden = true;
     document.querySelectorAll('.chain-btn[aria-pressed="true"]').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
   }
+  function orList(codes) { return codes.length < 2 ? codes.join('') : codes.slice(0, -1).join(', ') + ' or ' + codes[codes.length - 1]; }
   function xrayShow(id) {
     xrayClear();
     const ctx = lastCtx;
     const s = ctx.byId[id];
-    const c = s && !s.pending && s.code ? chainOf(s.code, ctx) : null;
-    if (!c || !c.count) return;
-    const labels = {};
-    c.then.forEach(function (x) { labels[x] = 'Usually after'; });
-    c.first.forEach(function (x) { labels[x] = 'Usually first'; });
-    c.down.forEach(function (x) { labels[x] = 'Unlocks'; });
-    c.up.forEach(function (x) { labels[x] = 'Prerequisite'; });
+    if (!s || s.pending || !s.code || !hasChain(s.code, ctx)) return;
+    const places = shownPlaces(ctx);
+    const c = chainOf(s, ctx, places);
     $('#grid').classList.add('is-xray');
     $('#grid').querySelectorAll('.subj').forEach(function (el) {
       const o = ctx.byId[el.dataset.slot];
       if (!o || o.pending) return;
       if (o.code === s.code) el.classList.add('xray-self');
-      else if (labels[o.code]) el.setAttribute('data-xray', labels[o.code]);
+      else if (c.labels[o.code]) el.setAttribute('data-xray', c.labels[o.code]);
     });
     if (ui.xrayPin === id) {
       const b = document.querySelector('#slot-' + id + ' .chain-btn');
       if (b) b.setAttribute('aria-pressed', 'true');
     }
-    const parts = [];
-    if (c.up.length) parts.push('Needs ' + c.up.join(', ') + ' (' + Object.keys(c.sources).join(', ') + ').');
-    if (c.down.length) parts.push('Unlocks ' + c.down.join(', ') + '.');
-    if (c.first.length) parts.push('Usually after ' + c.first.join(', ') + '.');
-    if (c.then.length) parts.push('Usually taken before ' + plural(c.then.length, 'later law subject') + '.');
-    if (c.first.length || c.then.length) parts.push('“Usually” is a general order, not a Handbook rule.');
+    const rule = ruleOf(s.code);
+    const noted = (REQ_GROUPS[s.code] || []).filter(function (g) { return g.source !== PREREQS.source; });
+    const line = function (label, text) { return '<p><b>' + label + '</b> ' + esc(text) + '</p>'; };
+    const rows = [];
+    const warn = [];
+    if (rule && rule.beforeText) rows.push(line('First:', rule.beforeText));
+    if (rule && rule.withText) rows.push(line('Before or in the same session:', rule.withText));
+    if (noted.length) rows.push(line('First:', noted.map(function (g) { return g.names.join(' or '); }).join(' and ')));
+    if (rule && rule.rule) rows.push(line('Also:', rule.rule));
+    if (rule && !rows.length) rows.push('<p>The Handbook lists no prerequisites for it.</p>');
+    const next = Object.keys(c.labels).filter(function (x) { return /^Unlocks/.test(c.labels[x]); });
+    const later = Object.keys(c.labels).filter(function (x) { return c.labels[x] === 'Later in chain'; }).length;
+    if (next.length) rows.push(line('Unlocks:', next.join(', ') + (later ? ', then ' + later + ' more after ' + (next.length === 1 ? 'it' : 'those') : '')));
+    c.unmet.forEach(function (u) {
+      const g = u.group;
+      if (g.added) { rows.push('<p>The 2024-25 Handbook did not ask for ' + esc(orList(g.names)) + ', so ask the School of Law which rule applies to you.</p>'); return; }
+      if (u.late.length) warn.push(orList(u.late) + ' should come ' + (g.same ? 'before it or in the same session' : 'before it') + ', and is later in this plan' + (g.same ? '' : ' or in the same session') + '.');
+      else if (g.names.every(function (n) { return LEGACY[n]; })) warn.push('The Handbook asks for ' + orList(g.names) + ', a pre-2027 subject that is not in this plan, so ask the School of Law before you enrol.');
+      else warn.push(orList(g.names) + ' is not in this plan yet.');
+    });
+    // met only by the subject that replaced the one the Handbook names
+    (REQ_GROUPS[s.code] || []).forEach(function (g) {
+      const have = metBy(g, ctx.used);
+      if (s.done || !have.length || have.some(function (p) { return g.sure.indexOf(p) >= 0; })) return;
+      warn.push('The Handbook names ' + orList(g.names) + ' and this plan has ' + orList(have) + ', so check with the School of Law that it counts.');
+    });
+    if (rule && rule.cp && !s.done) {
+      const has = cpBefore(ctx, places, places[s.id], rule.law);
+      if (has < rule.cp) warn.push('This plan has ' + has + ' credit points' + (rule.law ? ' of Law subjects' : '') + ' before it, not ' + rule.cp + '.');
+    }
+    const from = [rule ? 'the ' + PREREQS.source + (RULE_FROM[s.code] ? ', by its entry for ' + RULE_FROM[s.code] : '') : '', noted.length || !rule ? 'the advisor notes' : ''].filter(Boolean).join(' and ');
     const note = $('#xray-note');
-    note.textContent = s.code + ': ' + parts.join(' ') + ' Confirm prerequisites in the Handbook.';
+    setHTML(note, '<p class="xn-head"><b>' + esc(s.code) + '</b> ' + esc(s.title) + '</p>' + rows.join('') +
+      warn.map(function (w) { return '<p class="xn-warn">' + esc(w) + '</p>'; }).join('') +
+      '<p class="xn-from">From ' + esc(from) + '. Confirm in the Handbook before you enrol.</p>');
     note.hidden = false;
   }
-  function hasChain(code, ctx) { return chainOf(code, ctx).count > 0; }
+  // a subject with a rule always has something to show, even when nothing it needs is in the plan
+  function hasChain(code, ctx) {
+    const r = ruleOf(code);
+    if (r && (r.before || r.with || r.rule)) return true;
+    const up = chainUp(code, ctx);
+    return Object.keys(up.near).length > 0 || (REQUIRED_BY[code] || []).some(function (e) { return ctx.used[e.code]; });
+  }
 
   // ======================================================================== commute check
   // The two Parramatta campuses and external study there count as one place for travel. A session is
@@ -3710,10 +3795,18 @@
     return '<button type="button" class="tbtn pop-item" data-action="suggest"' + (any ? '' : ' disabled') + ' title="' + (any ? 'Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') : 'No open slots to fill') + '">Auto-fill open slots</button>';
   }
   function prereqsMet(code, idx, ctx, placed) {
+    const rule = ruleOf(code);
+    if (rule && /permission required/.test(rule.rule || '')) return false;
+    if (rule && rule.cp) {
+      const places = {};
+      ctx.slots.forEach(function (s) { places[s.id] = orderIdx(s.year, s.session); });
+      if (cpBefore(ctx, places, idx, rule.law) < rule.cp) return false;
+    }
     return (REQ_GROUPS[code] || []).every(function (group) {
-      return group.some(function (p) {
-        if (placed[p] != null && placed[p] < idx) return true;
-        return ctx.slots.some(function (s) { return !s.pending && s.code === p && (s.done || orderIdx(s.year, s.session) < idx); });
+      const last = group.same ? idx : idx - 1;
+      return group.sure.some(function (p) {
+        if (placed[p] != null && placed[p] <= last) return true;
+        return ctx.slots.some(function (s) { return !s.pending && s.code === p && (s.done || orderIdx(s.year, s.session) <= last); });
       });
     });
   }
@@ -4314,7 +4407,7 @@
 
   // ======================================================================== defer and cascade
   // Moves a subject to the next Autumn or Spring it runs in, and moves on any subject in the plan that needs it
-  // and now sits at or before it. Only rules with a source cascade, not the general Usually order.
+  // and now sits too early for it.
   function nextOffered(deg, code, after, floor) {
     const runs = SESSIONS.filter(function (sess) {
       const o = offerFor(deg, code, sess);
@@ -4360,7 +4453,7 @@
     };
     const stillMet = function (code, idx) {
       return (REQ_GROUPS[code] || []).every(function (group) {
-        return group.some(function (p) { const at = placedAt(p); return at != null && at < idx; });
+        return group.added || group.any.some(function (p) { const at = placedAt(p); return at != null && (group.same ? at <= idx : at < idx); });
       });
     };
     const queue = [{ code: s.code, at: first }];
@@ -4370,7 +4463,7 @@
         ctx.slots.filter(function (o) { return !o.pending && !o.done && o.code === e.code; }).forEach(function (o) {
           const idx = orderIdx(plan.slots[o.idx].y, plan.slots[o.idx].s);
           if (idx > q.at || stillMet(o.code, idx)) return;
-          const to = shift(o, q.at);
+          const to = shift(o, e.same ? q.at - 1 : q.at);
           if (to != null) queue.push({ code: o.code, at: to });
         });
       });
@@ -4432,18 +4525,30 @@
     options.forEach(function (o) { sessionsOf(deg, o.code, r.slot.s).list.forEach(function (sess) { runs[sess] = 1; }); });
     return { list: SESSIONS.filter(function (sess) { return runs[sess]; }), unsure: false };
   }
-  // Known rules must be met in an earlier session. A subject the plan does not hold cannot be waited for, and
-  // the advisory already says so. The general order (a Usually first) allows the same session, as the pathways do.
+  // Known rules must be met in an earlier session, or by the same one where the Handbook allows that. A subject the
+  // plan does not hold cannot be waited for, and the Chain view says so.
   function paceReady(code, k, placedAt, inPlan) {
-    if (!code) return true;
-    const rules = (REQ_GROUPS[code] || []).every(function (group) {
-      const known = group.filter(function (p) { return inPlan[p]; });
-      return !known.length || known.some(function (p) { return placedAt[p] != null && placedAt[p] < k; });
+    return !code || (REQ_GROUPS[code] || []).every(function (group) {
+      const known = metBy(group, inPlan);
+      return group.added || !known.length || known.some(function (p) { return placedAt[p] != null && (group.same ? placedAt[p] <= k : placedAt[p] < k); });
     });
-    if (!rules) return false;
-    return PREREQS.sequences.every(function (seq) {
-      return !followsSequence(code, seq) || seq.first.every(function (p) { return !inPlan[p] || (placedAt[p] != null && placedAt[p] <= k); });
-    });
+  }
+  // A subject comes after what it can share a session with, so both are looked at in one go and fit in that session
+  function coreqsFirst(rows) {
+    const byCode = {};
+    rows.forEach(function (r) { if (r.code && !byCode[r.code]) byCode[r.code] = r; });
+    const out = [];
+    const seen = new Set();
+    const put = function (r) {
+      if (seen.has(r)) return;
+      seen.add(r);
+      (REQ_GROUPS[r.code] || []).forEach(function (g) {
+        if (g.same && !g.added) metBy(g, byCode).forEach(function (p) { if (byCode[p].rank <= r.rank) put(byCode[p]); });
+      });
+      out.push(r);
+    };
+    rows.forEach(put);
+    return out;
   }
   function layoutPace(ctx, o) {
     const deg = ctx.deg;
@@ -4532,7 +4637,7 @@
       r.free = !r.code || (r.s.kind === 'cslot' ? r.s.raw.kind : r.s.kind) === 'elective';
     });
     todo.sort(function (a, b) { return (PHASE_YEAR[a.code] || 9999) - (PHASE_YEAR[b.code] || 9999) || a.from - b.from || a.order - b.order; });
-    let left = todo;
+    let left = coreqsFirst(todo);
     let idle = 0;
     let keepOrder = true;
     let strict = true;
@@ -4598,7 +4703,7 @@
           for (let u = last - 1; u >= floor; u--) {
             if (PLAN_SESSIONS[u % 3] !== 'Summer' || (tryLoads[u] || 0) + out.cp > SUMMER_CP) continue;
             if (!paceReady(out.code, u, tryAt, inPlan)) continue;
-            const needed = (REQUIRED_BY[out.code] || []).some(function (e) { return tryAt[e.code] != null && tryAt[e.code] <= u; });
+            const needed = (REQUIRED_BY[out.code] || []).some(function (e) { return tryAt[e.code] != null && (e.same ? tryAt[e.code] < u : tryAt[e.code] <= u); });
             if (needed) continue;
             tryLoads[u] = (tryLoads[u] || 0) + out.cp;
             if (out.code) tryAt[out.code] = u;
