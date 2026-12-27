@@ -1302,6 +1302,16 @@ async function renderPdf(page, key, mode, orient, file) {
   const moot = await altChain('LAWS 3053');
   check(/permission required[^]*by its entry for LAWS 3104/.test(moot.note) && /^Prerequisite/.test(moot.links['LAWS 4015']), `LAWS 3053 should go by its equivalent, LAWS 3104, got ${JSON.stringify(moot)}`);
   check((await altChain('LAWS 2007')).links['LAWS 1003'] === 'Prerequisite' && !/requisite/.test((await altChain('LAWS 2007')).links['LAWS 1010'] || ''), 'what the Handbook names should come before a replacement for its other option');
+  // a plan with a load of its own for one session opens again, load and all
+  const savedLoad = await newPage(browser);
+  await savedLoad.goto(APP);
+  await savedLoad.evaluate(() => { WSLSA.select('2848|BASE'); });
+  await savedLoad.click('#year-2 .session[data-s="Autumn"] .load-btn');
+  await savedLoad.click('#year-2 .session[data-s="Autumn"] .load-menu:not([hidden]) button:has-text("30")');
+  const loadWas = await savedLoad.evaluate(() => JSON.stringify(WSLSA.custom().loads));
+  await savedLoad.reload();
+  check(loadWas !== '{}' && await savedLoad.evaluate(() => !!window.WSLSA && JSON.stringify(WSLSA.custom().loads)) === loadWas && (await savedLoad.$$('#grid .subj')).length === 32 && savedLoad.errors.length === 0, `a plan with a session load of its own should open again, got ${loadWas} ${savedLoad.errors.join('; ')}`);
+  await savedLoad.close();
   // a pre-2027 subject keeps the order of its own Handbook
   await altPage.selectOption('#sel-cohort', 'pre2027');
   const old = await altChain('LAWS 2004');

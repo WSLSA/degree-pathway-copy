@@ -1875,11 +1875,20 @@ table.pd-cat .mark { color: var(--p-slot); font-weight: 700; }
   // ======================================================================== state
   const STORE_KEY = 'wslsa-2027-pathway-explorer:v1';
   const DEFAULT_EXPORT = { mode: 'A', orient: 'portrait', ticks: true, llbSession: 'all', llbCampus: false, llbTbc: true };
-  let state = sanitise(readStore());
+  let state = null; // read when the page starts (openStore), once everything below that it is checked against exists
   const ui = { page: '', left: {}, tab: 'structure', degreeTab: 'structure', cat: { q: '', comp: '', session: '', inPlan: false, area: '' }, modal: null, picker: null, assign: null, whyOpen: false, gridQ: '', viewFold: {}, yearInfo: {}, matchIds: [], matchAt: -1, enqOpen: false, enqTopic: 'transition', tour: null, repace: null, transfer: null, credit: null };
 
   function readStore() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { return null; }
+  }
+  // A saved plan that cannot be read never stops the page: it is set aside under its own name and the page starts afresh
+  function openStore() {
+    try { return sanitise(readStore()); } catch (e) { return setAside(); }
+  }
+  function setAside() {
+    ui.unread = true;
+    try { localStorage.setItem(STORE_KEY + ':unread', localStorage.getItem(STORE_KEY)); } catch (e) { /* private mode */ }
+    return sanitise(null);
   }
   let lastSaved = '';
   function saveState() {
@@ -10021,6 +10030,7 @@ ui.tab = ui.degreeTab = 'pre2027';
 
   // ======================================================================== boot
   const askTour = tourMayAsk();
+  state = openStore();
   const opened = applyHash();
   renderEnquiryBox();
   syncTheme();
@@ -10030,8 +10040,12 @@ ui.tab = ui.degreeTab = 'pre2027';
   $('#grid-q').addEventListener('blur', syncGridBar);
   // a reload stays on the page it was on; a shared link, which clears the state, always opens the plan
   showPage(history.state && history.state.page || 'plan');
-  render();
+  try { render(); } catch (e) {
+    state = setAside();
+    render();
+  }
   if (opened === false) toast(LINK_FAILED);
+  else if (ui.unread) toast('Your saved plan could not be opened, so this is a fresh start. A copy of it is kept in this browser.');
   if (askTour) {
     setTimeout(function () {
       if (ui.tour || readStored(TOUR_KEY)) return;
