@@ -58,16 +58,18 @@
   --shadow: 0 14px 40px -12px rgba(30, 29, 32, .32), 0 2px 6px rgba(30, 29, 32, .08);
   --gutter: max(28px, env(safe-area-inset-left, 0px));
   --gutter-r: max(28px, env(safe-area-inset-right, 0px));
-  --head-h: 64px;
-  --edge-h: 34px;
+  /* the usual sizes, so the page is not restyled as it opens; app.js corrects them where they differ */
+  --head-h: 65px;
+  --edge-h: 52px;
   --edge-face: 34px;
-  --shelf-hide: 180px;
+  --shelf-hide: 194px;
   --bar-h: 0px;
   --bar-hide: 0px;
   --foot-h: 0px;
   --stick-h: calc(var(--head-h) + var(--edge-h) + var(--bar-h) + 14px);
   color-scheme: light;
 }
+@media (max-width: 760px) { :root { --head-h: 57px; --edge-h: 34px; --shelf-hide: 299px; --bar-hide: 54px; } }
 html[data-theme="dark"] {
   --page: #131216;
   --band: #1B1A1F;
@@ -262,7 +264,7 @@ button.hero-pill:hover, a.hero-pill:hover { color: var(--gold-soft); }
 .progress-num .num { color: #fff; font-weight: 760; font-stretch: 100%; font-size: 52px; letter-spacing: -.03em; }
 .progress-num small { font-size: inherit; }
 .bar { height: 5px; background: var(--tint-2); overflow: hidden; }
-.bar > span { display: block; height: 100%; background: var(--gold); transition: width .35s ease; }
+.bar > span { display: block; height: 100%; background: var(--gold); }
 .progress .bar { margin: 10px 0 7px; background: rgba(0, 0, 0, .3); }
 .progress-meta { font-size: 13px; color: var(--blush); }
 .hero-note { grid-column: 1 / -1; margin: 15px 0 0; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, .18); color: var(--blush); font-size: 13px; line-height: 1.5; }
@@ -953,7 +955,6 @@ body.guide-pinned :is(.enq, #toast, #xray-note, .tour-prompt) { bottom: calc(var
 @keyframes sweep { to { left: 110%; } }
 @keyframes card-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes glow { 35% { filter: brightness(1.4); } }
-#modal-root.closing { pointer-events: none; }
 #modal-root.closing .modal-backdrop { animation: fade-out .15s ease-in forwards; }
 #modal-root.closing .modal { animation: modal-out .15s ease-in forwards; }
 .subj.flash, .year.flash, .session.flash, .plan-badge.flash { animation: flash 1.6s ease-out; }

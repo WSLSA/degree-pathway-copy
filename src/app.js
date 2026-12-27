@@ -996,7 +996,7 @@
       const spot = { k: orderIdx(r.year, r.session), year: r.year, session: r.session, slot: r.slot };
       free.push(spot);
       if (alt) alts.push({ r: r, k: spot.k, spot: spot });
-      else named.push({ r: r, want: home[LEGACY_OF[r.code] || r.code] || { k: spot.k, at: 1000 + i } });
+      else named.push({ r: r, code: LEGACY_OF[r.code] || r.code, want: home[LEGACY_OF[r.code] || r.code] || { k: spot.k, at: 1000 + i } });
     });
     const take = function (r, spot) { free.splice(free.indexOf(spot), 1); put[r.id] = spot; };
     const nearest = function (k) {
@@ -1017,6 +1017,35 @@
       const spot = put[early.x.r.id];
       put[early.x.r.id] = put[early.core.r.id];
       put[early.core.r.id] = spot;
+    }
+    // Where a pathway has fewer law places in a session than the University's sequence, a subject can be pushed as late as
+    // one that needs it. What the University has in time is kept in time, by trading places within the same session type.
+    const lateFor = function () {
+      return named.filter(function (x) {
+        return (REQ_GROUPS[x.code] || []).some(function (g) {
+          const have = named.filter(function (n) { return n !== x && (g.any.indexOf(n.code) >= 0 || g.any.indexOf(n.r.code) >= 0); });
+          const inTime = function (k) { return have.some(function (n) { return g.same ? k(n) <= k(x) : k(n) < k(x); }); };
+          return !g.added && inTime(function (n) { return n.want.k; }) && !inTime(function (n) { return put[n.r.id].k; });
+        });
+      }).length;
+    };
+    const law = named.concat(alts);
+    const trade = function (a, b) { const at = put[a.r.id]; put[a.r.id] = put[b.r.id]; put[b.r.id] = at; };
+    for (let late = lateFor(); late;) {
+      let best = null;
+      law.forEach(function (a, i) {
+        law.slice(i + 1).forEach(function (b) {
+          if (put[a.r.id].k === put[b.r.id].k || put[a.r.id].k % 3 !== put[b.r.id].k % 3) return;
+          trade(a, b);
+          const left = lateFor();
+          const far = named.reduce(function (t, n) { return t + Math.abs(put[n.r.id].k - n.want.k); }, 0);
+          if (left < late && !alts.some(function (x) { return put[x.r.id].year <= 2; }) && (!best || left < best.left || (left === best.left && far < best.far))) best = { a: a, b: b, left: left, far: far };
+          trade(a, b);
+        });
+      });
+      if (!best) break;
+      trade(best.a, best.b);
+      late = best.left;
     }
     return (PRE_PATHS[key] = rows.map(function (r) {
       const at = put[r.id];
@@ -1073,9 +1102,20 @@
     if (editPlan()) return id;
     const key = currentKey();
     state.edits[key] = pathwayCopy(key);
+    ui.fresh = { key: key, json: JSON.stringify(state.edits[key]) };
+    Promise.resolve().then(dropUnusedCopy);
     lastCtx = buildContext();
     const at = id ? PATH[key].findIndex(function (r) { return r.id === id; }) : -1;
     return at >= 0 ? 'c' + at : id;
+  }
+  // A copy made for a change that was then not made (a question answered with Cancel, or a choice that was already set) is
+  // put away again, since the cards on screen are still those of the pathway and would no longer match it.
+  function dropUnusedCopy() {
+    const f = ui.fresh;
+    ui.fresh = null;
+    if (!f || ui.probe || !state.edits[f.key] || JSON.stringify(state.edits[f.key]) !== f.json) return;
+    delete state.edits[f.key];
+    lastCtx = buildContext();
   }
 
   // ======================================================================== suggested remaining guide
@@ -3306,12 +3346,12 @@
     if (!motionOK()) return;
     const grid = $('#grid');
     let i = 0;
-    grid.querySelectorAll('.year, .subj').forEach(function (el) {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty('--i', r.top < window.innerHeight && r.bottom > 0 ? Math.min(i++, 16) : 0);
-    });
+    const high = window.innerHeight;
+    // everything is measured first and then written, so the page is laid out once and not once for each card
     grid.classList.remove('is-entering');
-    void grid.offsetWidth;
+    const els = Array.from(grid.querySelectorAll('.year, .subj'));
+    const seen = els.map(function (el) { const r = el.getBoundingClientRect(); return r.top < high && r.bottom > 0; });
+    els.forEach(function (el, k) { if (seen[k]) el.style.setProperty('--i', Math.min(i++, 16)); });
     grid.classList.add('is-entering');
     clearTimeout(ui.enterTimer);
     ui.enterTimer = setTimeout(function () { grid.classList.remove('is-entering'); }, 1000);
@@ -3348,13 +3388,8 @@
     const bar = $('#progress-box .bar');
     bar.setAttribute('aria-valuenow', ctx.doneCP);
     const fill = bar.firstElementChild;
-    if (shown && shown.pct !== pct && motionOK()) {
-      fill.style.transition = 'none';
-      fill.style.width = shown.pct + '%';
-      void fill.offsetWidth;
-      fill.style.transition = '';
-    }
     fill.style.width = pct + '%';
+    if (shown && shown.pct !== pct && motionOK() && fill.animate) fill.animate([{ width: shown.pct + '%' }, { width: pct + '%' }], { duration: 350, easing: 'ease' });
     // the page tabs carry the same progress, as a line that stays in sight on a phone
     $('#mini-fill').style.width = pct + '%';
     $('#mini-track').setAttribute('aria-valuemax', ctx.deg.cp);
@@ -4154,6 +4189,15 @@
       m.focus({ preventScroll: true });
     }
   }
+  // the second press of a double-click lands on a window that is on its way out: it is neither used twice nor passed on to
+  // the plan underneath
+  ['pointerdown', 'click', 'change', 'input', 'submit', 'keydown'].forEach(function (type) {
+    $('#modal-root').addEventListener(type, function (ev) {
+      if (!this.classList.contains('closing')) return;
+      ev.stopPropagation();
+      if (ev.cancelable && ev.key !== 'Tab') ev.preventDefault();
+    }, true);
+  });
   function closeModal(now) {
     // a pathway copied only to open a window, and left as it was, goes back to being the pathway
     if (ui.probe) {
@@ -5326,6 +5370,7 @@
     const active = document.activeElement && document.activeElement.id;
     const ctx = buildContext();
     lastCtx = ctx;
+    ui.fresh = null;
     document.body.classList.toggle('has-campus', !!state.campus);
     renderHero(ctx);
     renderDock(ctx);
@@ -5346,7 +5391,7 @@
     saveState();
     afterRender(ctx);
     // the first time, the page has not been laid out yet and the observers measure it once it has
-    if (ui.drawn || !window.ResizeObserver) syncShelf();
+    if (ui.drawn || !window.ResizeObserver) shelfSoon();
     ui.drawn = true;
     if (ctx.custom && ctx.guide) sizeGuidePin();
     if (ui.modal === 'export') renderExportPreview();
@@ -5552,6 +5597,8 @@
   // A measurement the styles use, kept on the root element. Every write there restyles the whole page, so only a change is written.
   const rootSize = {};
   function setRootSize(name, px) {
+    // every size set here restyles the whole page, so one the stylesheet already has right is left alone
+    if (!(name in rootSize)) rootSize[name] = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
     if (rootSize[name] === px) return;
     rootSize[name] = px;
     document.documentElement.style.setProperty(name, px + 'px');
@@ -7630,6 +7677,12 @@
   // Once the page is scrolled the shelf slides up under the masthead until only its edge, with the years on it, is left:
   // --shelf-hide is how much of it goes, and --edge-h what stays.
   // Folded away, only its bar is left, and that is what stays.
+  // after the page is drawn again, the shelf is measured once, just before the next frame, when the browser lays the page out anyway
+  let shelfFrame = 0;
+  function shelfSoon() {
+    if (shelfFrame) return;
+    shelfFrame = requestAnimationFrame(function () { shelfFrame = 0; syncShelf(); });
+  }
   function syncShelf() {
     // measured once it has finished moving, not on the way
     if (ui.shelfMoving) return;
@@ -8353,6 +8406,7 @@ ui.tab = ui.degreeTab = 'pre2027';
     else if (t.classList && t.classList.contains('move-sel')) { if (t.value) quickMove(t.dataset.slot, t.value); }
     else if (t.dataset && t.dataset.action === 'done') {
       const ticked = lastCtx.byId[t.dataset.slot];
+      if (!ticked) { render(); return; }
       noteChange((t.checked ? 'ticked ' : 'unticked ') + (ticked.pending ? 'the ' + where(ticked) + ' slot' : ticked.code));
       setDone(t.dataset.slot, t.checked);
       refreshDone([t.dataset.slot]);

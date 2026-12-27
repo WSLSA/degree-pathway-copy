@@ -1312,6 +1312,50 @@ async function renderPdf(page, key, mode, orient, file) {
   await savedLoad.reload();
   check(loadWas !== '{}' && await savedLoad.evaluate(() => !!window.WSLSA && JSON.stringify(WSLSA.custom().loads)) === loadWas && (await savedLoad.$$('#grid .subj')).length === 32 && savedLoad.errors.length === 0, `a plan with a session load of its own should open again, got ${loadWas} ${savedLoad.errors.join('; ')}`);
   await savedLoad.close();
+  // the pre-2027 view keeps a subject after the one it needs wherever the University's own sequence does
+  const preOrder = await newPage(browser);
+  await preOrder.goto(APP);
+  const outOfOrder = await preOrder.evaluate(() => WSLSA.keys().filter(k => {
+    WSLSA.select(k);
+    const sel = document.getElementById('sel-cohort');
+    if (sel.value !== 'pre2027') { sel.value = 'pre2027'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    const slots = WSLSA.context().slots;
+    const at = code => { const s = slots.find(x => x.code === code); return s ? s.year * 3 + ['Autumn', 'Spring', 'Summer'].indexOf(s.session) : null; };
+    return at('LAWS 2008') !== null && at('LAWS 3081') !== null && at('LAWS 2008') >= at('LAWS 3081');
+  }));
+  check(outOfOrder.length === 0, `LAWS 2008 should come before LAWS 3081 in the pre-2027 view, not in ${outOfOrder.join(', ')}`);
+  await preOrder.close();
+  // a change that is called off, or is already so, leaves the pathway alone and its cards working
+  const calledOff = await newPage(browser);
+  await calledOff.goto(APP);
+  await calledOff.evaluate(() => { WSLSA.select('2788|T046'); window.confirm = () => false; });
+  await calledOff.click('#year-3 .year-bar [data-action="pop-toggle"]');
+  await calledOff.click('#year-3 .year-bar [data-action="year-delete"]');
+  check(await calledOff.evaluate(() => !WSLSA.state().edits['2788|T046']), 'a year kept after all should leave the pathway as it was');
+  await calledOff.evaluate(() => document.querySelector('#slot-2A1 .tick input').click());
+  check(await calledOff.evaluate(() => WSLSA.context().byId['2A1'].done), 'a tick should still work after a year is kept');
+  await calledOff.click('#year-2 .session[data-s="Autumn"] .load-btn');
+  await calledOff.click('#year-2 .session[data-s="Autumn"] .load-menu:not([hidden]) button:has-text("40")');
+  await calledOff.evaluate(() => document.querySelector('#slot-2A2 .tick input').click());
+  check(await calledOff.evaluate(() => WSLSA.context().byId['2A2'].done && !WSLSA.state().edits['2788|T046']) && calledOff.errors.length === 0, `choosing the load a session already has should change nothing, got ${calledOff.errors.join('; ')}`);
+  // the second press of a double-click is not used twice and does not reach the plan underneath
+  await calledOff.emulateMedia({ reducedMotion: 'no-preference' });
+  await calledOff.click('#grid [data-action="picker-open"]');
+  await calledOff.waitForSelector('#modal-root [data-action="pick"]');
+  await calledOff.waitForTimeout(250);
+  const ticksWere = await calledOff.evaluate(() => WSLSA.context().doneCP);
+  const pickAt = await (await calledOff.$('#modal-root [data-action="pick"]')).boundingBox();
+  await calledOff.mouse.dblclick(pickAt.x + pickAt.width / 2, pickAt.y + pickAt.height / 2);
+  await calledOff.waitForTimeout(400);
+  check(calledOff.errors.length === 0 && await calledOff.evaluate(() => !document.querySelector('#modal-root').firstChild && Object.keys(WSLSA.state().picks['2788|T046'] || {}).length === 1) && await calledOff.evaluate(() => WSLSA.context().doneCP) === ticksWere, `a double-click on a subject should choose it once, got ${calledOff.errors.join('; ')}`);
+  await calledOff.close();
+  // slow or missing fonts never hold up the page
+  const slowFonts = await newPage(browser);
+  let fontAsked = 0;
+  await slowFonts.route(/fonts\.googleapis/, async (r) => { fontAsked++; await new Promise((q) => setTimeout(q, 3000)); await r.abort().catch(() => {}); });
+  await slowFonts.goto(APP, { waitUntil: 'commit' });
+  await slowFonts.waitForFunction(() => window.WSLSA && document.querySelectorAll('#grid .subj').length > 0 && performance.getEntriesByName('first-contentful-paint').length > 0, null, { timeout: 2800 }).then(() => check(fontAsked > 0, 'the fonts should still be asked for'), () => check(false, 'the plan should be drawn before the fonts arrive'));
+  await slowFonts.close();
   // a pre-2027 subject keeps the order of its own Handbook
   await altPage.selectOption('#sel-cohort', 'pre2027');
   const old = await altChain('LAWS 2004');
