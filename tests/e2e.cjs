@@ -2018,6 +2018,10 @@ async function renderPdf(page, key, mode, orient, file) {
   await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards'));
   await mo.selectOption('#sel-degree', '2848');
   check(!!(await mo.$('#grid.is-entering')), 'choosing a degree should settle the cards in');
+  // its name comes up word by word, with its books, and is plain text again afterwards
+  const risen = await mo.evaluate(() => ({ words: Array.from(document.querySelectorAll('#cover.is-rising #hero-title .w')).map(e => e.textContent), moving: document.querySelector('#hero-title .w').getAnimations().length, books: !!document.querySelector('#shelf.is-rising .bk'), name: document.getElementById('hero-title').textContent }));
+  check(risen.words.join(' ') === 'Bachelor of Laws' && risen.moving === 1 && risen.books && risen.name === 'Bachelor of Laws', `the name of a new degree should come up word by word, with its books, got ${JSON.stringify(risen)}`);
+  check(await soon(mo, () => !document.querySelector('.is-rising, .is-opening')), 'the name should come to rest');
   check(await soon(mo, () => !document.querySelector('#grid.is-entering')), 'the entrance should tidy up after itself');
   // going to another page and back: each is drawn when asked for, keeps the place it was left at, and Back steps through them
   await mo.evaluate(() => window.scrollTo(0, 700));
@@ -2078,6 +2082,18 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await mo.isHidden('#year-2-body'), 'folding a year inside a view transition should still land');
   await mo.click('#year-2 [data-action="year-toggle"]');
   await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && !document.getElementById('year-2').classList.contains('is-folded'));
+  // a name that is being typed changes with every letter, so it stays still
+  await mo.evaluate(() => {
+    const s = WSLSA.state();
+    s.mode = 'custom';
+    s.custom = { name: 'My plan', code: '', cp: 10, tpl: '', start: 0, slots: [{ y: 1, s: 'Autumn', code: 'LAWS 1003', title: '', cp: 10, o: '', done: false }] };
+    localStorage.setItem('wslsa-2027-pathway-explorer:v1', JSON.stringify(s));
+  });
+  await mo.reload();
+  await mo.waitForFunction(() => window.WSLSA && document.querySelector('#custom-name') && !document.querySelector('.is-rising'));
+  await mo.fill('#custom-name', 'Bachelor of Laws (Graduate Entry)');
+  await mo.locator('#custom-name').blur();
+  check(await mo.textContent('#hero-title') === 'Bachelor of Laws (Graduate Entry)' && !(await mo.$('.is-rising')), `a name that is being typed should be shown without rising, got ${await mo.textContent('#hero-title')}`);
   check(mo.errors.length === 0, 'animation console errors: ' + mo.errors.join('; '));
   await mo.close();
   }
@@ -3305,62 +3321,48 @@ async function renderPdf(page, key, mode, orient, file) {
   check(pf.errors.length === 0, 'phone filter console errors: ' + pf.errors.join('; '));
   await pf.close();
 
-  // ---------------------------------------------------------------- dark mode
-  const dk = await newPage(browser, { viewport: { width: 1440, height: 900 } });
-  await dk.goto(APP);
-  await dk.evaluate(() => { WSLSA.select('2785|BASE'); });
-  const themeNow = () => dk.evaluate(() => document.documentElement.dataset.theme);
-  const paint = (s, prop) => dk.$eval(s, (e, p) => getComputedStyle(e)[p], prop || 'backgroundColor');
-  const themeBtn = '[data-action="theme-toggle"]';
-  check(await themeNow() === 'light' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'false' && /Dark mode/.test(await dk.textContent(themeBtn)), 'the site should start light, with a Dark mode button');
-  check(await paint('.cover') === 'rgb(125, 0, 40)' && await paint('html') === 'rgb(255, 255, 255)' && await paint('.shelf') === 'rgb(246, 241, 234)', 'light mode should be the association\'s burgundy and cream on white');
-  const paperLight = await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan"[^>]*>[^<]*</, ''));
-  await dk.click(themeBtn);
-  check(await themeNow() === 'dark' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'true' && /Light mode/.test(await dk.textContent(themeBtn)), 'pressing it should switch to dark and offer light');
-  check(await dk.evaluate(() => localStorage.getItem('wslsa-2027-theme')) === 'dark', 'the choice should be saved');
-  check(await paint('html') === 'rgb(19, 18, 22)' && await paint('.topbar') === 'rgb(19, 18, 22)' && await paint('.shelf') === 'rgb(27, 26, 31)' && await paint('.gridbar') === 'rgb(19, 18, 22)', 'every surface should go dark');
-  check(await paint('.cover') === 'rgb(125, 0, 40)' && await paint('#hero-title', 'color') === 'rgb(255, 255, 255)', 'the cover should stay burgundy with white text');
-  check(await paint('.site-footer') === 'rgb(30, 29, 32)' && await paint('.site-footer', 'color') === 'rgb(203, 197, 188)', 'the footer should stay a dark band with its light text');
-  check(await paint('.subj-title', 'color') === 'rgb(244, 239, 230)', 'text should flip to light');
-  check(await paint('.tbtn-primary') === 'rgb(139, 0, 41)' && await paint('.tbtn-primary', 'color') === 'rgb(255, 255, 255)', 'filled buttons should keep burgundy and white');
-  check(await dk.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'dark', 'native controls should go dark');
-  check(await dk.$eval('.brand-crest', e => /url/.test(getComputedStyle(e).webkitMaskImage || getComputedStyle(e).maskImage)) && await paint('.brand-crest') === 'rgb(227, 199, 116)', 'the masthead crest should use the gold mask');
+  // ---------------------------------------------------------------- the colours
+  // there is one set of them for everybody, so a device that is set to dark changes nothing, and neither does the choice of a
+  // student who had picked the dark mode that the explorer once had
+  const hue = await newPage(browser, { viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  await hue.addInitScript(() => localStorage.setItem('wslsa-2027-theme', 'dark'));
+  await hue.goto(APP);
+  await hue.evaluate(() => { WSLSA.select('2785|BASE'); });
+  const paint = (s, prop) => hue.$eval(s, (e, p) => getComputedStyle(e)[p], prop || 'backgroundColor');
+  check(await paint('.cover') === 'rgb(125, 0, 40)' && await paint('.shelf') === 'rgb(246, 241, 234)' && await paint('html') === 'rgb(255, 255, 255)' && await paint('.topbar') === 'rgb(255, 255, 255)' && await paint('.gridbar') === 'rgb(255, 255, 255)', 'the site should be the association\'s burgundy and cream on white');
+  check(await paint('#hero-title', 'color') === 'rgb(255, 255, 255)' && await paint('.subj-title', 'color') === 'rgb(30, 29, 32)', 'text should be white on the cover and charcoal on the page');
+  check(await paint('.site-footer') === 'rgb(30, 29, 32)' && await paint('.site-footer', 'color') === 'rgb(203, 197, 188)', 'the footer should be a charcoal band with light text');
+  check(await paint('.tbtn-primary') === 'rgb(139, 0, 41)' && await paint('.tbtn-primary', 'color') === 'rgb(255, 255, 255)', 'filled buttons should be burgundy with white text');
+  check(await paint('html', 'colorScheme') === 'light', 'what the browser draws itself, such as a list of choices, should be light too');
+  check(await hue.$eval('#app', a => a.textContent.length > 5000 && !/(dark|light) mode/i.test(a.textContent)), 'nothing on the site should offer a dark mode');
+  check(/^url/.test(await paint('.brand-crest', 'backgroundImage')) && await hue.$$eval('.hero-crest, .foot-crest', all => all.length === 2 && all.every(e => { const c = getComputedStyle(e); return /url/.test(c.maskImage || c.webkitMaskImage) && c.backgroundColor === 'rgb(255, 255, 255)'; })), 'the crest should be the burgundy one in the masthead, and on the cover and in the footer the white one that the association has for a dark ground');
   // done cards and the catalogue
-  await dk.click('#year-1 .session[data-s="Autumn"] [data-action="session-done"]');
-  check(await paint('#year-1 .subj.is-done .tick-box') === 'rgb(165, 19, 63)' && await paint('#year-1 .subj.is-done .subj-title', 'color') === 'rgb(168, 161, 154)', 'a done subject should fill its tick and quieten its title');
-  await dk.click('.page-tab[data-page="subjects"]');
-  check(await paint('#cat-results table.cat th') === 'rgb(27, 26, 31)', 'the catalogue heading should go dark');
-  check(await dk.$eval('#cat-results tr.in-plan td.c-plan', c => !/rgba/.test(getComputedStyle(c).backgroundColor)), 'the sticky column should hide what scrolls under it');
-  await dk.click('[data-action="tab"][data-tab="structure"]');
-  // the paper stays paper
-  check(await dk.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }).replace(/pd-plan"[^>]*>[^<]*</, '')) !== '', 'the document should build in dark');
-  await dk.click('[data-action="export-open"]');
-  await dk.waitForTimeout(120);
-  check(await paint('#preview-stage .pdoc') === 'rgb(255, 255, 255)' && await paint('#preview-stage .pdoc', 'color') === 'rgb(42, 40, 43)' && await paint('#preview-stage .pdoc', 'colorScheme') === 'light', 'the A4 preview should stay white paper in dark mode');
-  check(await paint('#export-preview') === 'rgb(13, 12, 15)', 'the desk behind the paper should go dark');
-  await dk.keyboard.press('Escape');
-  await dk.evaluate(() => WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }));
-  await dk.emulateMedia({ media: 'print' });
-  check(await paint('html') === 'rgb(255, 255, 255)' && await paint('body') === 'rgb(255, 255, 255)' && await paint('#print-root .pdoc') === 'rgb(255, 255, 255)' && await dk.isHidden('#app'), 'printing from dark mode should give a white page');
-  await dk.emulateMedia({ media: 'screen' });
-  // it survives a reload, and is set before anything is drawn
-  await dk.reload();
-  check(await themeNow() === 'dark' && await dk.getAttribute(themeBtn, 'aria-pressed') === 'true', 'dark should survive a reload');
-  const shell = fs.readFileSync(path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html'), 'utf8');
-  check(shell.indexOf('wslsa-2027-theme') > 0 && shell.indexOf('wslsa-2027-theme') < shell.indexOf('<style>'), 'the theme should be set before the styles load');
-  await dk.click(themeBtn);
-  check(await themeNow() === 'light' && await dk.evaluate(() => localStorage.getItem('wslsa-2027-theme')) === 'light' && await paint('html') === 'rgb(255, 255, 255)', 'it should switch back');
-  check(await dk.evaluate(() => { WSLSA.select('2785|BASE'); return true; }), 'a render should not disturb it');
-  check(await themeNow() === 'light', 'the theme should stay as chosen');
+  await hue.click('#year-1 .session[data-s="Autumn"] [data-action="session-done"]');
+  check(await paint('#year-1 .subj.is-done .tick-box') === 'rgb(139, 0, 41)' && await paint('#year-1 .subj.is-done .subj-title', 'color') === 'rgb(98, 93, 96)', 'a done subject should fill its tick and quieten its title');
+  await hue.click('.page-tab[data-page="subjects"]');
+  check(await paint('#cat-results table.cat th') === 'rgb(246, 241, 234)', 'the catalogue heading should be cream');
+  check(await hue.$eval('#cat-results tr.in-plan td.c-plan', c => !/rgba/.test(getComputedStyle(c).backgroundColor)), 'the sticky column should hide what scrolls under it');
+  await hue.click('[data-action="tab"][data-tab="structure"]');
+  // the paper is white, on the screen and from the printer
+  await hue.click('[data-action="export-open"]');
+  await hue.waitForTimeout(120);
+  check(await paint('#preview-stage .pdoc') === 'rgb(255, 255, 255)' && await paint('#preview-stage .pdoc', 'color') === 'rgb(42, 40, 43)' && await paint('#preview-stage .pdoc', 'colorScheme') === 'light', 'the A4 preview should be white paper');
+  check(await paint('#export-preview') === 'rgb(231, 225, 216)', 'the desk behind the paper should be darker than the paper');
+  await hue.keyboard.press('Escape');
+  await hue.evaluate(() => WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }));
+  await hue.emulateMedia({ media: 'print' });
+  check(await paint('html') === 'rgb(255, 255, 255)' && await paint('body') === 'rgb(255, 255, 255)' && await paint('#print-root .pdoc') === 'rgb(255, 255, 255)' && await hue.isHidden('#app'), 'printing should give a white page');
+  await hue.emulateMedia({ media: 'screen' });
+  check(hue.errors.length === 0, 'colour console errors: ' + hue.errors.join('; '));
+  await hue.close();
   const pmenu = await newPage(browser, { viewport: { width: 390, height: 844 } });
   await pmenu.goto(APP);
   await pmenu.click('[data-action="top-menu"]');
-  check(await pmenu.isVisible('[data-action="theme-toggle"]') && await pmenu.isVisible('[data-action="tour-start"]'), 'the menu should offer dark mode and the tour on a phone');
-  await pmenu.click('[data-action="theme-toggle"]');
-  check(await pmenu.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pmenu.isHidden('[data-action="print"]'), 'switching from the menu should work and close it');
+  check(await pmenu.isVisible('[data-action="tour-start"]'), 'the menu should offer the tour on a phone');
+  await pmenu.click('[data-action="tour-start"]');
+  check(await pmenu.isVisible('#tour') && await pmenu.isHidden('[data-action="print"]'), 'the tour should start from the menu of a phone and close it');
+  check(pmenu.errors.length === 0, 'phone menu console errors: ' + pmenu.errors.join('; '));
   await pmenu.close();
-  check(dk.errors.length === 0, 'dark mode console errors: ' + dk.errors.join('; '));
-  await dk.close();
 
   // ---------------------------------------------------------------- the masthead stays on one row
   const mastRows = await newPage(browser);
@@ -3753,6 +3755,11 @@ async function renderPdf(page, key, mode, orient, file) {
   await m.click('.page-tab[data-page="plan"]');
   check(await m.isVisible('#grid') && await m.evaluate(() => scrollY > 300), 'going back to the plan should keep the place in it');
   check(await m.evaluate(() => document.documentElement.scrollWidth <= 390), 'the page tabs should not cause sideways scrolling');
+  // a window on a phone is a sheet along the foot of the screen, which leaves the page above it in sight
+  await m.evaluate(() => document.querySelector('[data-action="progress-open"]').click());
+  const sheet = await m.evaluate(() => { const r = document.querySelector('.modal').getBoundingClientRect(); return { left: r.left, width: r.width, below: Math.round(innerHeight - r.bottom), above: Math.round(r.top) }; });
+  check(sheet.left === 0 && sheet.width === 390 && sheet.below === 0 && sheet.above >= 20, `a window should come up from the foot of a phone, got ${JSON.stringify(sheet)}`);
+  await m.keyboard.press('Escape');
   check(m.errors.length === 0, 'mobile console errors: ' + m.errors.join('; '));
   await m.close();
 
@@ -3771,6 +3778,9 @@ async function renderPdf(page, key, mode, orient, file) {
   await calm.click('.page-tab[data-page="plan"]');
   const cover = await calm.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { h: Math.round(r('#cover').height), shelf: Math.round(r('#shelf').bottom), crest: Math.round(r('.hero-crest').width), logo: Math.round(r('.brand-crest').width) }; });
   check(cover.h < 330 && cover.shelf < 620 && cover.crest === 128 && cover.logo === 84, `the cover and the whole shelf should fit the first screen, with both crests, got ${JSON.stringify(cover)}`);
+  // the association's name is drawn in the letters of its logo, at the top and at the foot of the page, and is read out as words
+  const named = await calm.evaluate(() => ({ drawn: ['.ct-ws', '.ct-lsa', '.foot-ws', '.foot-lsa'].map(s => Math.round(document.querySelector(s).getBBox().width)), letters: document.querySelectorAll('.foot-lsa path').length, read: ['a.crest', '.foot-logo'].map(s => document.querySelector(s).getAttribute('aria-label')) }));
+  check(named.drawn.every(w => w > 2000) && named.letters === 23 && named.read.every(t => /^Western Sydney Law Students' Association/.test(t)), `the name should be in the letters of the logo, got ${JSON.stringify(named)}`);
   for (const key of ['2848|BASE', '2785|BASE', '2788|T046', '2843|BASE']) {
     await calm.evaluate(k => WSLSA.select(k), key);
     await calm.waitForTimeout(40);
@@ -4370,7 +4380,28 @@ async function renderPdf(page, key, mode, orient, file) {
   await lively.setViewportSize({ width: 1360, height: 840 });
   await lively.waitForTimeout(200);
   check(Math.abs(await lightsAt() - cover) < 0.25, 'the lights should keep their places when the window changes size');
+  // a gold light crosses the association's name each time the foot of the page comes into view
+  await lively.evaluate(() => window.scrollTo(0, 1e6));
+  check(await soon(lively, () => document.querySelector('#site-foot.is-seen .foot-lsa path') && document.querySelector('.foot-lsa path').getAnimations().length === 1), 'the name in the footer should be lit when it comes into view');
+  await lively.evaluate(() => window.scrollTo(0, 0));
+  check(await soon(lively, () => !document.querySelector('#site-foot.is-seen')), 'and be ready for the next time');
   await lively.close();
+  // where all the lights meet they are still at most half as strong behind the words, which are easy to read whatever drifts past
+  for (const [w, h, across] of [[1440, 900, 0.7], [390, 844, 1]]) {
+    const met = await newPage(browser, { viewport: { width: w, height: h }, reducedMotion: 'no-preference' });
+    await met.addInitScript(() => { Math.random = () => 0.5; });
+    await met.goto(APP);
+    await met.waitForFunction(() => { const c = document.getElementById('bg-canvas'); return !c.hidden && c.width > 0; }, null, { timeout: 5000 }).catch(() => {});
+    await met.waitForTimeout(300);
+    const most = await met.evaluate(part => {
+      const c = document.getElementById('bg-canvas');
+      const note = Math.ceil((document.querySelector('.hero-note').getBoundingClientRect().top - c.getBoundingClientRect().top) / 2);
+      const strongest = (y, wide, tall) => { const d = c.getContext('2d').getImageData(0, y, wide, tall).data; let m = 0; for (let i = 3; i < d.length; i += 4) m = Math.max(m, d[i]); return m; };
+      return [strongest(0, Math.floor(c.width * part), c.height), strongest(note, c.width, c.height - note)];
+    }, across);
+    check(most[0] > 40 && Math.max(...most) <= 128, `the lights should be at most half as strong behind the words at ${w} px, got ${most.join(' and ')} of 255`);
+    await met.close();
+  }
   check(await hb.$eval('#site-foot a[href="https://github.com/WSLSA/degree-pathway-copy/issues/new/choose"]', a => a.target === '_blank' && /Report a problem/.test(a.textContent)), 'the footer should link to the issue forms');
   // the site's name, and the University's pre-2027 sequence beside the plan
   check(await hb.title() === 'WSLSA Degree Explorer · 2785 Bachelor of Accounting/Bachelor of Laws' && /WSLSA Degree Explorer/.test(await hb.textContent('.crest-text small')), `the site should be named WSLSA Degree Explorer, got ${await hb.title()}`);
@@ -4711,7 +4742,7 @@ async function renderPdf(page, key, mode, orient, file) {
   for (const [visit, then] of [['first', ''], ['second', 'takes-fonts']]) {
     const p = await faces.newPage();
     await p.goto(APP, { waitUntil: 'load' });
-    const taken = await p.waitForFunction(() => { const l = [...document.querySelectorAll('link[href*="fonts.googleapis"][rel="stylesheet"]')]; return l.length === 2 && l.every(x => x.media === 'all'); }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+    const taken = await p.waitForFunction(() => { const l = [...document.querySelectorAll('link[href*="fonts.googleapis"][rel="stylesheet"]')]; return l.length === 1 && l.every(x => x.media === 'all'); }, null, { timeout: 5000 }).then(() => true).catch(() => false);
     check(await p.evaluate(() => window.classThen) === then && taken, `on the ${visit} visit the fonts should come ${then ? 'at once' : 'after the plan'}, got "${await p.evaluate(() => window.classThen)}" and ${taken}`);
     await p.close();
   }

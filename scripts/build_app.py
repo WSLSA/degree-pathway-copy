@@ -21,6 +21,7 @@ import itertools
 import json
 import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -P leaves this folder out of its imports
@@ -160,6 +161,17 @@ def data_uri(name):
     return "data:image/png;base64," + base64.b64encode((SRC / "assets" / name).read_bytes()).decode("ascii")
 
 
+def reversed_logo():
+    """The logo for dark grounds (made by trace_logo.py), in the two forms the page takes it in: the crest as an image that the
+    styles colour, and the two lines of the name as shapes that the markup points to."""
+    parts = {name: (box, art) for name, box, art in re.findall(r'<svg id="([\w-]+)"[^>]*viewBox="([^"]+)">(.*?)</svg>',
+                                                               (SRC / "assets" / "wslsa-logo.svg").read_text(encoding="utf-8"))}
+    box, art = parts.pop("crest")
+    crest = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}">{art}</svg>'.replace('"', "'")
+    name = "".join(f'<symbol id="logo-{k}" viewBox="{v[0]}">{v[1]}</symbol>' for k, v in parts.items())
+    return "data:image/svg+xml," + urllib.parse.quote(crest, safe=" '/:=,-"), name
+
+
 def tight(text):
     """Lines without the space around them, and no empty ones."""
     return "\n".join(line.strip() for line in text.split("\n") if line.strip())
@@ -201,6 +213,7 @@ def main():
     data_js = json.dumps(payload(d), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     html = re.sub(r"<!--.*?-->|^\s*//.*?$", "", (SRC / "index.html").read_text(encoding="utf-8"), flags=re.S | re.M)
     html = tight(html) + "\n"
+    crest_reversed, name = reversed_logo()
     parts = {
         "/*@@STYLES@@*/": tight_css("styles.css"),
         "/*@@PRINT_STYLES@@*/": tight_css("print.css"),
@@ -208,6 +221,8 @@ def main():
         "@@DATA@@": data_js,
         "@@CREST_SMALL@@": data_uri("wslsa-crest-small.png"),
         "@@CREST@@": data_uri("wslsa-crest.png"),
+        "@@CREST_REVERSED@@": crest_reversed,
+        "@@NAME@@": name,
         "@@FAVICON@@": data_uri("favicon.png"),
     }
     for marker, content in parts.items():

@@ -2048,12 +2048,29 @@
       stagePill(ctx) +
       '<a class="hero-pill hp-link" href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">' + (ctx.custom && !ctx.tdeg ? 'WSU Handbook' : '2027 Handbook') + OUT + '</a>';
   }
+  // A degree's name rises word by word when it is a new one, and its books with it. The rest of the cover follows the first time
+  // only, and a name the student is typing for their own degree stays still.
+  function titleRise(title, own) {
+    const first = ui.heroTitle === undefined;
+    const parts = [$('#cover'), $('#shelf')];
+    if (title === ui.heroTitle) { $('#cover').classList.remove('is-rising'); return; }
+    ui.heroTitle = title;
+    if (!motionOK() || (own && !first)) return;
+    parts.forEach(function (el) { el.classList.add('is-rising'); });
+    if (first) parts[0].classList.add('is-opening');
+    clearTimeout(ui.riseTimer);
+    ui.riseTimer = setTimeout(function () { parts.forEach(function (el) { el.classList.remove('is-rising', 'is-opening'); }); }, 1500);
+  }
   function renderHero(ctx) {
     const d = ctx.deg;
     const o = ctx.opt;
     const own = ctx.custom && !ctx.edit;
     // a double degree breaks after its slash, so each degree keeps its own line where there is room for only one
-    $('#hero-title').innerHTML = d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + (i < all.length - 1 ? esc(t) + '<span class="slash">/</span>' : esc(t.slice(0, t.lastIndexOf(' ') + 1)) + '<span class="t-last">' + esc(t.slice(t.lastIndexOf(' ') + 1)) + '</span>') + '</span>'; }).join('');
+    // and each word is on its own, so that a new name can come up word by word
+    let n = 0;
+    const words = function (t) { return t.replace(/[^ ]+/g, function (x) { return '<span class="w" style="--w:' + n++ + '">' + esc(x) + '</span>'; }); };
+    $('#hero-title').innerHTML = d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + (i < all.length - 1 ? words(t) + '<span class="slash">/</span>' : words(t.slice(0, t.lastIndexOf(' ') + 1)) + '<span class="t-last">' + words(t.slice(t.lastIndexOf(' ') + 1)) + '</span>') + '</span>'; }).join('');
+    titleRise(d.title, own);
     const why = function (label) {
       return '<button type="button" class="hero-pill why-btn" data-action="why" aria-expanded="' + !!ui.whyOpen + '" aria-controls="why-text">' + (ui.whyOpen ? 'Hide the explanation' : label) + '</button>' +
         '<p class="why-text" id="why-text"' + (ui.whyOpen ? '' : ' hidden') + '>' + (own ? customWhy(ctx) : pathwayWhy(ctx)) + '</p>';
@@ -2864,6 +2881,7 @@
     const next = nextSession(ctx);
     const doneOf = function (list) { return list.filter(function (s) { return s.done; }).length; };
     const many = years.length > 6;
+    let stack = 0;
     // what the guide suggests stands on the shelf too, as a faint outline
     const ghosts = {};
     if (ctx.custom && ctx.guide) ctx.guide.items.forEach(function (r) { const k = r.y + r.s; ghosts[k] = (ghosts[k] || '') + '<b class="bk ghost" style="--cp:' + r.cp / 10 + ';--lv:2" title="' + esc((r.code ? 'Suggested: ' + r.code + ' ' : 'Still to choose: ') + r.label) + '"><span>' + esc(r.code || '') + '</span></b>'; });
@@ -2875,7 +2893,7 @@
       const isNext = function (sess) { return !!next && next.year === y.year && next.session === sess; };
       return '<li class="dm-year' + (finished ? ' is-done' : '') + '" data-y="' + y.year + '" style="--n:' + sessions.length + '">' +
         '<div class="dm-books" aria-hidden="true">' + sessions.map(function (sess) {
-          return '<span class="dm-seg' + (isNext(sess) ? ' is-next' : '') + '" data-s="' + sess + '">' + sortSlots(y[sess]).map(bookHTML).join('') + (ghosts[y.year + sess] || '') + '</span>';
+          return '<span class="dm-seg' + (isNext(sess) ? ' is-next' : '') + '" data-s="' + sess + '" style="--b:' + stack++ + '">' + sortSlots(y[sess]).map(bookHTML).join('') + (ghosts[y.year + sess] || '') + '</span>';
         }).join('') + '</div>' +
         '<div class="dm-edge"><button type="button" class="dm-y" data-action="map-jump" data-y="' + y.year + '" aria-label="' + yearLabel + '" title="' + yearLabel + '"><span class="dm-yl">' + (many ? 'Y' : 'Year ') + y.year + '</span> <small>' + calYear(y.year) + '</small></button>' +
         sessions.map(function (sess) {
@@ -3285,23 +3303,6 @@
     document.body.classList.toggle('enq-is-open', open);
   }
 
-  // ======================================================================== dark mode
-  const THEME_KEY = 'wslsa-2027-theme';
-  function currentTheme() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
-  function syncTheme() {
-    const dark = currentTheme() === 'dark';
-    document.querySelectorAll('[data-action="theme-toggle"]').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(dark));
-      b.querySelector('.theme-label').textContent = dark ? 'Light mode' : 'Dark mode';
-    });
-    $('meta[name="theme-color"]').setAttribute('content', dark ? '#1A191E' : '#7D0028');
-  }
-  function setTheme(theme) {
-    document.documentElement.dataset.theme = theme;
-    writeStored(THEME_KEY, theme);
-    syncTheme();
-  }
-
   // ======================================================================== guided tour
   // Optional. It is only offered to someone with nothing saved who did not arrive by a plan link, and it
   // can always be started from the masthead. It never changes the plan.
@@ -3521,13 +3522,17 @@
   const CREST = '<span class="crest-img pd-crest" role="img" aria-label="WSLSA crest"></span>';
   const FOOT_LINE = '© 2027 Western Sydney Law Students\' Association Inc. <i>·</i> Building EK, Parramatta South Campus <i>·</i> By students, for students';
 
+  // the logo as the association sets it for a dark ground, with each letter of the long line numbered so that a light can cross it
+  const FOOT_LOGO = '<div class="foot-logo" role="img" aria-label="Western Sydney Law Students\' Association"><span class="crest-rev foot-crest"></span><svg class="foot-ws" viewBox="0 0 2212 288"><use href="#logo-western-sydney"/></svg><svg class="foot-lsa" viewBox="0 0 5956 324">' +
+    Array.from($('#logo-law-students').children).map(function (p, i) { return '<path fill-rule="evenodd" style="--n:' + i + '" d="' + p.getAttribute('d') + '"/>'; }).join('') + '</svg></div>';
+
   function renderFoot(ctx) {
-    $('#site-foot').innerHTML = '<span class="foot-watermark crest-rev" aria-hidden="true"></span><div class="foot-inner">' +
-      '<div class="foot-brand"><span class="crest-rev foot-crest" role="img" aria-label="WSLSA crest"></span><div><p class="foot-sub">Western Sydney</p><p class="foot-name">Law Students\' Association</p><p class="foot-tag">Est. 1996 · By students, for students</p></div></div>' +
+    setHTML($('#site-foot'), '<span class="foot-watermark crest-rev" aria-hidden="true"></span><div class="foot-inner">' +
+      '<div class="foot-brand">' + FOOT_LOGO + '<p class="foot-tag">Est. 1996 · By students, for students</p></div>' +
       '<div class="foot-col"><h2>Your plan</h2><p>Choices and progress are saved in this browser only and are never uploaded. To continue on another phone or computer, use Copy share link and open that link there.</p>' +
       '<div class="foot-links"><a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">Official 2027 Handbook →</a>' + westernNow('Lodge a WesternNow ticket →') + '<a href="https://wslsa.com.au/" target="_blank" rel="noopener">wslsa.com.au →</a><a href="' + REPORT_URL + '" target="_blank" rel="noopener" title="Something not working, or a subject or session wrong? Tell WSLSA on GitHub">Report a problem →</a></div></div>' +
       '<div class="foot-col"><h2>Disclaimer</h2><p>' + disclaimerHTML() + '</p></div>' +
-      '</div><div class="foot-base">' + FOOT_LINE + '</div>';
+      '</div><div class="foot-base">' + FOOT_LINE + '</div>');
   }
 
   // an edited pathway, or the student's own plan copied from one, can go back to the WSLSA order
@@ -4797,6 +4802,7 @@
     let w = 0;
     let h = 0;
     let lights = [];
+    let veil = null;
     let last = 0;
     let raf = 0;
     let seen = true;
@@ -4805,6 +4811,15 @@
       const h0 = h;
       w = c.width = Math.ceil(c.parentNode.clientWidth / 2);
       h = c.height = Math.ceil(c.parentNode.clientHeight / 2);
+      // the lights are half as strong wherever there are words, so that none makes them hard to read. Around the crest and the
+      // progress, which have a column of their own on all but a phone, they keep their full strength
+      const from = c.parentNode.getBoundingClientRect();
+      const side = $('.cover-side').getBoundingClientRect();
+      const x = (side.left + side.width / 2 - from.left) / 2;
+      const y = (side.top + side.height / 2 - from.top) / 2;
+      veil = g.createRadialGradient(x, y, 16, x, y, 50);
+      veil.addColorStop(0, 'rgba(0, 0, 0, ' + (side.width < w ? 0 : 0.5) + ')');
+      veil.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
       if (lights.length && w0 && h0) {
         lights.forEach(function (l) { l.x *= w / w0; l.y *= h / h0; });
         return;
@@ -4819,19 +4834,22 @@
       raf = requestAnimationFrame(draw);
       if (now - last < 50) return;
       last = now;
-      const dark = document.documentElement.dataset.theme === 'dark';
       g.clearRect(0, 0, w, h);
       lights.forEach(function (l) {
         l.x += l.vx; l.y += l.vy;
         if (l.x < -l.r) l.x = w + l.r; else if (l.x > w + l.r) l.x = -l.r;
         if (l.y < -l.r) l.y = h + l.r; else if (l.y > h + l.r) l.y = -l.r;
-        const a = (l.gold ? (dark ? 0.2 : 0.3) : 0.5) * (0.7 + 0.3 * Math.sin(now / 4200 + l.ph));
+        const a = (l.gold ? 0.3 : 0.5) * (0.7 + 0.3 * Math.sin(now / 4200 + l.ph));
         const grad = g.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
         grad.addColorStop(0, (l.gold ? 'rgba(197, 155, 39, ' : 'rgba(166, 12, 60, ') + a.toFixed(3) + ')');
         grad.addColorStop(1, l.gold ? 'rgba(197, 155, 39, 0)' : 'rgba(166, 12, 60, 0)');
         g.fillStyle = grad;
         g.fillRect(l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
       });
+      g.globalCompositeOperation = 'destination-out';
+      g.fillStyle = veil;
+      g.fillRect(0, 0, w, h);
+      g.globalCompositeOperation = 'source-over';
     };
     const start = function () {
       cancelAnimationFrame(raf);
@@ -4851,6 +4869,8 @@
     c.hidden = true;
     if (document.readyState === 'complete') later(); else window.addEventListener('load', later, { once: true });
   })();
+  // the association's name is lit each time the foot of the page comes into view
+  if (window.IntersectionObserver) new IntersectionObserver(function (e) { $('#site-foot').classList.toggle('is-seen', e[e.length - 1].isIntersecting); }, { rootMargin: '0px 0px -120px' }).observe($('#site-foot'));
   // a soft light follows the pointer across the card it is on
   let spotAt = null;
   $('#grid').addEventListener('pointermove', function (ev) {
@@ -8516,11 +8536,6 @@
     // going somewhere from a shelf that is over the plan puts it away, so the place it goes to can be seen
     if (a !== 'shelf-toggle' && el.closest('#shelf')) dropShelfAway(ev.detail === 0);
     switch (a) {
-      case 'theme-toggle': {
-        const next = currentTheme() === 'dark' ? 'light' : 'dark';
-        transition(function () { setTheme(next); });
-        break;
-      }
       case 'tour-start': startTour(el); break;
       case 'tour-accept': startTour(); break;
       case 'tour-decline': hideTourPrompt(true); break;
@@ -9361,7 +9376,6 @@ ui.tab = ui.degreeTab = 'pre2027';
   state = openStore();
   const opened = applyHash();
   renderEnquiryBox();
-  syncTheme();
   document.querySelectorAll('.view-modes button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === state.view)); });
   if (window.matchMedia('(hover: none)').matches) $('#grid-q').placeholder = 'Find a subject in your plan';
   $('#grid-q').addEventListener('focus', syncGridBar);

@@ -38,7 +38,7 @@ Looking for something in your plan? **Remaining only** hides what you have finis
 
 Changed your mind? **Undo** and **Redo** step through your last 30 changes to your plan, whether you ticked a subject, chose one, moved one, imported your progress or reset the plan (`Ctrl+Z`, then `Ctrl+Y` or `Ctrl+Shift+Z`, or `Cmd+Z` and `Cmd+Shift+Z` on a Mac). The history lasts until you close or reload the page.
 
-Prefer it dark? Press **Dark mode** at the top of the page. New to the explorer? Press **Tour** for a short guided walk through it.
+New to the explorer? Press **Tour** for a short guided walk through it.
 
 Need the School of Law? Lodge a [WesternNow](https://wsu.service-now.com/external?id=del_esm_sc_cat_item&sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&sysparm_category=6ad3e49ddbcb58904f58e4340596192a) ticket: open the link and select **Student**, log in with your usual WSU login, and fill out the form with your enquiry in detail. The **Law support** pill at the bottom right opens a box that holds the same steps, the School's 2027 advice and the subjects being phased out. Choose a topic there and **Copy my details** copies your question, your degree, your completed credit points, your chosen alternates and a link to your plan, ready to paste into the form.
 

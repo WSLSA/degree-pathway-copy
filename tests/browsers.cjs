@@ -179,10 +179,11 @@ async function walk(browser, engine, device) {
     check(!lie.left && lie.top === 70 && Math.abs(lie.under) < 2 && !lie.sideways, tag + ': the explorer should fill the window under the menu of the website, got ' + JSON.stringify(lie));
     await site.close();
   });
-  await step('dark mode and the PDF', async () => {
-    await press('[data-action="theme-toggle"]');
-    check(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', tag + ': the theme button should switch to dark');
-    await press('[data-action="theme-toggle"]');
+  await step('the name in the logo', async () => {
+    const drawn = await page.evaluate(() => ['.ct-ws', '.ct-lsa', '.foot-ws', '.foot-lsa'].map(s => Math.round(document.querySelector(s).getBBox().width)));
+    check(drawn.every(w => w > 2000), tag + ': the name should be drawn in the letters of the logo, in the masthead and in the footer, got ' + drawn.join(', '));
+  });
+  await step('the PDF', async () => {
     const doc = await page.evaluate(() => WSLSA.buildPrintDoc({ mode: 'A' }));
     check(doc.length > 5000 && !/undefined|NaN|\[object/.test(doc.replace(/pd-plan"[^>]*>[^<]*</, '')), tag + ': the PDF guide should build');
   });
