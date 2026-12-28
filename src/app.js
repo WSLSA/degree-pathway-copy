@@ -2069,23 +2069,23 @@
     // and each word is on its own, so that a new name can come up word by word
     let n = 0;
     const words = function (t) { return t.replace(/[^ ]+/g, function (x) { return '<span class="w" style="--w:' + n++ + '">' + esc(x) + '</span>'; }); };
-    $('#hero-title').innerHTML = d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + (i < all.length - 1 ? words(t) + '<span class="slash">/</span>' : words(t.slice(0, t.lastIndexOf(' ') + 1)) + '<span class="t-last">' + words(t.slice(t.lastIndexOf(' ') + 1)) + '</span>') + '</span>'; }).join('');
+    setHTML($('#hero-title'), d.title.split('/').map(function (t, i, all) { return '<span class="t-part">' + (i < all.length - 1 ? words(t) + '<span class="slash">/</span>' : words(t.slice(0, t.lastIndexOf(' ') + 1)) + '<span class="t-last">' + words(t.slice(t.lastIndexOf(' ') + 1)) + '</span>') + '</span>'; }).join(''));
     titleRise(d.title, own);
     const why = function (label) {
       return '<button type="button" class="hero-pill why-btn" data-action="why" aria-expanded="' + !!ui.whyOpen + '" aria-controls="why-text">' + (ui.whyOpen ? 'Hide the explanation' : label) + '</button>' +
         '<p class="why-text" id="why-text"' + (ui.whyOpen ? '' : ' hidden') + '>' + (own ? customWhy(ctx) : pathwayWhy(ctx)) + '</p>';
     };
     if (own) {
-      $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + esc(ctx.plan.code || 'Custom') + '</span>' +
-        '<span class="hero-pill pbadge">Custom pathway</span>' + heroPills(ctx) + why('About custom plans');
+      setHTML($('#hero-meta'), '<span class="hero-pill course" title="Course code">' + esc(ctx.plan.code || 'Custom') + '</span>' +
+        '<span class="hero-pill pbadge">Custom pathway</span>' + heroPills(ctx) + why('About custom plans'));
       document.title = 'WSLSA Degree Explorer · ' + (ctx.plan.code ? ctx.plan.code + ' ' : '') + d.title + ' (custom)';
       return;
     }
-    $('#hero-meta').innerHTML = '<span class="hero-pill course" title="Course code">' + esc(d.code) + '</span>' +
+    setHTML($('#hero-meta'), '<span class="hero-pill course" title="Course code">' + esc(d.code) + '</span>' +
       '<span class="hero-pill pbadge">' + (o.groupLetter ? 'Pathway ' + o.groupLetter : 'Single pathway') + '</span>' +
       (ctx.edit ? '<span class="hero-pill pbadge-edit" title="Your changes to this pathway are kept in this browser. Reset to default sequence in Plan tools puts the original order back.">Edited by you</span>' : '') +
       (ctx.edit && ctxCohort(ctx) !== 'pre2027' && hasEarlierOrder(ctx.plan) ? '<button type="button" class="hero-pill pbadge-pre" data-action="reset-sequence" title="The recommended order of this pathway has changed since you edited it. Press to use the new one with your ticks and choices kept, and Undo brings yours back.">Use the new recommended order</button>' : '') +
-      (ctxCohort(ctx) === 'pre2027' ? '<button type="button" class="hero-pill pbadge-pre" data-action="pre-tab" title="' + esc(COHORT_LABEL.pre2027) + '. Press to see the University\'s pre-2027 sequence.">Pre-2027 structure</button>' : '') + heroPills(ctx) + why('Why this pathway?');
+      (ctxCohort(ctx) === 'pre2027' ? '<button type="button" class="hero-pill pbadge-pre" data-action="pre-tab" title="' + esc(COHORT_LABEL.pre2027) + '. Press to see the University\'s pre-2027 sequence.">Pre-2027 structure</button>' : '') + heroPills(ctx) + why('Why this pathway?'));
     document.title = 'WSLSA Degree Explorer · ' + d.code + ' ' + d.title + (ctx.edit ? ' (edited)' : '');
   }
 
@@ -2169,6 +2169,8 @@
     el.textContent = st.label;
     el.className = 'hero-pill hp-stage st-' + st.n + ' is-new';
     el.title = st.tip + '. Press to go to your next session.';
+    // changed where it stands, so the next time the page is drawn it is written afresh (see setHTML)
+    $('#hero-meta')._html = null;
   }
   // ---- celebrations: a gold sweep when a session or a year is finished, and confetti when the degree is
   function sessionsDone(ctx) {
@@ -2713,7 +2715,7 @@
     const tools = slotTools(s, ctx);
     const codeTxt = codeText(s);
     const name = s.pending ? 'this open slot' : s.code;
-    return '<div class="' + cls.join(' ') + '" id="slot-' + s.id + '" data-slot="' + s.id + '"' + ' draggable="true"' + (s.vt ? ' style="--vt:' + s.vt + '"' : '') + '>' +
+    return '<div class="' + cls.join(' ') + '" id="slot-' + s.id + '" data-slot="' + s.id + '"' + ' draggable="true"' + (s.key ? ' data-k="' + s.key + '"' : '') + '>' +
       '<label class="tick" title="Mark complete"><input type="checkbox" data-action="done" data-slot="' + s.id + '"' + (s.done ? ' checked' : '') + ' aria-label="Mark ' + esc((s.pending ? '' : s.code + ' ') + s.title) + ' complete"><span class="tick-box" aria-hidden="true"></span></label>' +
       '<span class="code-pill"' + noTr(s) + '>' + esc(codeTxt) + '</span>' +
       '<div class="subj-main"><div class="subj-title">' + esc(s.title) + '</div><div class="subj-meta">' + slotMeta(s, ctx) + '</div>' + body + '</div>' +
@@ -2942,7 +2944,7 @@
     ctx.slots.forEach(function (s) {
       const base = s.pending ? 'open-' + s.id : String(s.code).replace(/[^A-Za-z0-9]/g, '-');
       named[base] = (named[base] || 0) + 1;
-      s.vt = 'vt-' + base + (named[base] > 1 ? '-' + named[base] : '');
+      s.key = base + (named[base] > 1 ? '-' + named[base] : '');
     });
     years.forEach(function (y) {
       const lists = { Autumn: sortSlots(y.Autumn), Spring: sortSlots(y.Spring), Summer: sortSlots(y.Summer) };
@@ -3156,11 +3158,12 @@
   }
 
   // Only the first screenful of the catalogue is drawn with the page, as that is all there is to see at first, and the rest
-  // follows a piece at a time right after it. The columns have set widths, so nothing moves as it arrives.
+  // follows a piece at a time once the page has come up. The columns have set widths, so nothing moves as it arrives.
   const CAT_ROWS = 30;
   let catRest = null; // the rows still to come: { body, rows, line, at }
   function catSoon(r) {
-    requestAnimationFrame(function () { setTimeout(function () { if (catRest === r) addCatRows(); }, 0); });
+    const go = function () { requestAnimationFrame(function () { setTimeout(function () { if (catRest === r) addCatRows(); }, 0); }); };
+    if (turning) turning.finished.then(go, go); else go();
   }
   function addCatRows(all) {
     const r = catRest;
@@ -3565,20 +3568,116 @@
     el.innerHTML = html;
     return true;
   }
-  // Runs a change that rebuilds part of the page inside a view transition, where the browser has one, so
-  // old and new cross-fade. With cards on, each subject card also glides to its new place (the names
-  // the transition needs are switched on only while it runs). Other browsers just make the change.
-  let cardMoves = 0;
-  function transition(change, cards) {
+  // Going to another page, or changing what one of the others shows, runs inside a view transition, where the browser has one, so
+  // old and new cross-fade. Other browsers just make the change.
+  let turning = null;
+  function transition(change) {
     if (!motionOK() || !document.startViewTransition) { change(); return; }
-    const root = document.documentElement;
-    if (cards) { cardMoves++; root.classList.add('vt-cards'); }
-    const vt = document.startViewTransition(change);
-    const finish = function () { if (cards && --cardMoves === 0) root.classList.remove('vt-cards'); };
+    const vt = turning = document.startViewTransition(change);
+    const finish = function () { if (turning === vt) turning = null; };
     vt.finished.then(finish, finish);
     vt.ready.catch(function () { /* a skipped transition is not an error */ });
   }
-  function renderMoving(after) { transition(function () { render(); if (after) after(); }, true); }
+  // While it runs the browser shows pictures of the page, and a press on a picture reaches nothing. So a press ends it there and
+  // then, and goes to what is under the pointer.
+  let caught = false;
+  document.addEventListener('pointerdown', function (ev) {
+    caught = !!turning && ev.target === document.documentElement;
+    if (caught) turning.skipTransition();
+  }, true);
+  document.addEventListener('click', function (ev) {
+    if (!caught || ev.target !== document.documentElement) return;
+    caught = false;
+    const el = document.elementFromPoint(ev.clientX, ev.clientY);
+    if (!el || el === document.documentElement) return;
+    const field = el.closest('a, button, input, select, textarea, [tabindex]');
+    if (field) field.focus({ preventScroll: true });
+    // the same press again, whatever it lands on: a part of an icon has no click() of its own
+    el.dispatchEvent(new MouseEvent('click', ev));
+  });
+  // In the plan it is the years and the subjects themselves that glide from where they were to where they are, and only the
+  // ones on the screen. No picture is taken of anything, so whatever lies over the plan stays where it is and stays in sight, a
+  // press on the way still counts, and it costs next to nothing. A year moves as a whole, and a subject on its own where it has
+  // changed places within its year or gone to another one.
+  const GLIDE = { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' };
+  let gliding = [];
+  function gliders() {
+    return Array.from(document.querySelectorAll('#grid .year, #grid .subj, #grid .grid-actions, #site-foot')).map(function (el) {
+      const r = el.getBoundingClientRect();
+      const card = el.classList.contains('subj');
+      const box = card ? null : el.querySelector('.sessions');
+      return { el: el, key: el.dataset.k || el.id || 'actions', card: card, home: card ? el.closest('.year') : null, box: box, at: box && box.getBoundingClientRect(), shut: el.classList.contains('is-folded'), x: r.left, y: r.top, end: r.bottom, high: r.height };
+    });
+  }
+  // the end of a glide, or the start of the next one: the plan is as it would be without any of this
+  function settle() {
+    const grid = $('#grid');
+    gliding = [];
+    grid.classList.remove('is-gliding');
+    grid.querySelectorAll('.is-flying, .has-arrivals').forEach(function (el) { el.classList.remove('is-flying', 'has-arrivals'); });
+    grid.querySelectorAll('.is-leaving').forEach(function (box) {
+      box.classList.remove('is-leaving');
+      box.removeAttribute('style');
+      box.inert = false;
+      box.hidden = box.closest('.year').classList.contains('is-folded');
+    });
+  }
+  function glide(change) {
+    if (!motionOK() || !document.body.animate) { change(); return; }
+    const was = {};
+    gliders().forEach(function (g) { if (g.high) was[g.key] = g; });
+    const before = gliding;
+    settle();
+    change();
+    before.forEach(function (a) { a.cancel(); });
+    // everything is measured before any of it is set moving, so the page is laid out only once
+    const now = gliders();
+    const floor = window.innerHeight;
+    const seen = function (g) { return g.y < floor && g.end > 0; };
+    const led = new Map();
+    const opened = new Set();
+    const run = function (el, from, to) { gliding.push(el.animate([from, to], GLIDE)); };
+    now.forEach(function (g) {
+      if (!g.high) return;
+      const old = was[g.key];
+      if (!old) {
+        // a subject that was not in sight fades in, unless the whole of its year does
+        if (g.card && !opened.has(g.home) && seen(g)) run(g.el, { opacity: 0 }, { opacity: 1 });
+        return;
+      }
+      if (!seen(old) && !seen(g)) return;
+      if (old.shut && !g.shut) {
+        opened.add(g.el);
+        run(g.box, { opacity: 0 }, { opacity: 1 });
+      } else if (!old.shut && g.shut && old.at) {
+        // the subjects of a year that is closed fade where they are, while the next year comes up over them
+        g.box.hidden = false;
+        g.box.inert = true;
+        g.box.classList.add('is-leaving');
+        g.box.style.cssText = 'top: ' + (old.at.top - old.y - g.el.clientTop) + 'px; left: ' + (old.at.left - old.x) + 'px; width: ' + old.at.width + 'px;';
+        run(g.box, { opacity: 1 }, { opacity: 0 });
+      }
+      const x = g.card ? old.x - g.x : 0;
+      const y = old.y - g.y - (g.card ? led.get(g.home) || 0 : 0);
+      if (!g.card) led.set(g.el, y);
+      if (Math.abs(x) < 1 && Math.abs(y) < 1) return;
+      if (g.card) {
+        g.el.classList.add('is-flying');
+        // one that comes from another year passes in front of the years on its way
+        if (old.home.id !== g.home.id) g.home.classList.add('has-arrivals');
+      }
+      run(g.el, { transform: 'translate(' + x + 'px, ' + y + 'px)' }, { transform: 'none' });
+    });
+    if (!gliding.length) return;
+    $('#grid').classList.add('is-gliding');
+    const mine = gliding;
+    Promise.all(mine.map(function (a) { return a.finished; })).then(function () { if (gliding === mine) settle(); }, function () { /* the next change has taken over */ });
+  }
+  // the plan drawn again after a change to it. Another page has none of it on the screen, and cross-fades instead
+  function renderMoving(after) {
+    const change = function () { render(); if (after) after(); };
+    if (ui.page === 'plan') glide(change); else transition(change);
+  }
   // A new degree or major: the cards on screen settle in one after another, and the rest appear at once.
   function renderEntering() {
     render();
@@ -4793,32 +4892,34 @@
     else xrayFollow('', 60);
   }
   // The cover's background: a few large, soft lights in the association's gold and crimson drift slowly across it. It is
-  // drawn at half size and about twenty frames a second, stops while the cover is out of sight or the tab is hidden, and
-  // is not drawn at all under reduced motion.
+  // drawn at a quarter of the size, as soft light looks the same when it is enlarged, and about twenty times a second. Between two
+  // drawings nothing runs, so the page is free for whatever a student does. It stops while the cover is out of sight or the tab is
+  // hidden, and is not drawn at all under reduced motion.
   (function () {
     const c = $('#bg-canvas');
     if (!c || !c.getContext) return;
     const g = c.getContext('2d');
+    const PART = 4;
     let w = 0;
     let h = 0;
     let lights = [];
     let veil = null;
-    let last = 0;
+    let timer = 0;
     let raf = 0;
     let seen = true;
     const size = function () {
       const w0 = w;
       const h0 = h;
-      w = c.width = Math.ceil(c.parentNode.clientWidth / 2);
-      h = c.height = Math.ceil(c.parentNode.clientHeight / 2);
+      w = c.width = Math.ceil(c.parentNode.clientWidth / PART);
+      h = c.height = Math.ceil(c.parentNode.clientHeight / PART);
       // the lights are half as strong wherever there are words, so that none makes them hard to read. Around the crest and the
       // progress, which have a column of their own on all but a phone, they keep their full strength
       const from = c.parentNode.getBoundingClientRect();
       const side = $('.cover-side').getBoundingClientRect();
-      const x = (side.left + side.width / 2 - from.left) / 2;
-      const y = (side.top + side.height / 2 - from.top) / 2;
-      veil = g.createRadialGradient(x, y, 16, x, y, 50);
-      veil.addColorStop(0, 'rgba(0, 0, 0, ' + (side.width < w ? 0 : 0.5) + ')');
+      const x = (side.left + side.width / 2 - from.left) / PART;
+      const y = (side.top + side.height / 2 - from.top) / PART;
+      veil = g.createRadialGradient(x, y, 32 / PART, x, y, 100 / PART);
+      veil.addColorStop(0, 'rgba(0, 0, 0, ' + (side.width < c.parentNode.clientWidth / 2 ? 0 : 0.5) + ')');
       veil.addColorStop(1, 'rgba(0, 0, 0, 0.5)');
       if (lights.length && w0 && h0) {
         lights.forEach(function (l) { l.x *= w / w0; l.y *= h / h0; });
@@ -4827,13 +4928,12 @@
       const n = 7;
       lights = [];
       for (let i = 0; i < n; i++) {
-        lights.push({ x: Math.random() * w, y: Math.random() * h, r: (0.18 + Math.random() * 0.2) * w, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.12, gold: i % 2 === 0, ph: Math.random() * 6.3 });
+        lights.push({ x: Math.random() * w, y: Math.random() * h, r: (0.18 + Math.random() * 0.2) * w, vx: (Math.random() - 0.5) * 0.6 / PART, vy: (Math.random() - 0.5) * 0.24 / PART, gold: i % 2 === 0, ph: Math.random() * 6.3 });
       }
     };
+    const next = function () { raf = requestAnimationFrame(draw); };
     const draw = function (now) {
-      raf = requestAnimationFrame(draw);
-      if (now - last < 50) return;
-      last = now;
+      timer = setTimeout(next, 45);
       g.clearRect(0, 0, w, h);
       lights.forEach(function (l) {
         l.x += l.vx; l.y += l.vy;
@@ -4852,9 +4952,10 @@
       g.globalCompositeOperation = 'source-over';
     };
     const start = function () {
+      clearTimeout(timer);
       cancelAnimationFrame(raf);
       c.hidden = !motionOK();
-      if (motionOK() && !document.hidden && seen) raf = requestAnimationFrame(draw);
+      if (motionOK() && !document.hidden && seen) next();
     };
     // it starts once the page is up and the browser is idle, so it never delays the plan appearing
     const begin = function () {
@@ -6221,24 +6322,25 @@
     applyGridFilter();
     saveState();
   }
-  // the bar joins the sticky stack only while the filter is in use, so it costs no height the rest of the time
-  // A measurement the styles use, kept on the root element. Every write there restyles the whole page, so only a change is written.
-  const rootSize = {};
-  function setRootSize(name, px) {
-    // every size set here restyles the whole page, so one the stylesheet already has right is left alone
-    if (!(name in rootSize)) rootSize[name] = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
-    if (rootSize[name] === px) return;
-    rootSize[name] = px;
-    document.documentElement.style.setProperty(name, px + 'px');
+  // A measurement the styles use. Writing it restyles everything inside the element it is kept on, so it is kept on the one that
+  // uses it, or on the root if many do, and one that is right already is left alone.
+  const sizes = {};
+  function setSize(name, px, el) {
+    if (!el) el = document.documentElement;
+    if (!(name in sizes)) sizes[name] = parseFloat(getComputedStyle(el).getPropertyValue(name));
+    if (sizes[name] === px) return;
+    sizes[name] = px;
+    el.style.setProperty(name, px + 'px');
   }
+  // the bar joins the sticky stack only while the filter is in use, so it costs no height the rest of the time
   function syncGridBar() {
     const bar = $('#gridbar');
     const on = document.activeElement === $('#grid-q') || !!ui.gridQ;
     bar.classList.toggle('is-searching', on);
     // on a phone only the search row needs to stay, so the view buttons above it slide off the top
     const hide = window.innerWidth <= 760 ? $('.grid-search').offsetTop : 0;
-    setRootSize('--bar-hide', hide);
-    setRootSize('--bar-h', on ? Math.max(0, bar.offsetHeight - hide) : 0);
+    setSize('--bar-hide', hide, bar);
+    setSize('--bar-h', on ? Math.max(0, bar.offsetHeight - hide) : 0);
   }
   function focusGridFilter() {
     showPage('plan', true);
@@ -8413,8 +8515,11 @@
   }
   function goPage(page, at) {
     setTopMenu(false);
-    if (page === ui.page) { window.scrollTo({ top: 0, behavior: scrollMode() }); return; }
+    // the change itself comes a frame or two later, so until then the page that is on its way counts as the one that is open
+    if (page === (ui.going || ui.page)) { window.scrollTo({ top: 0, behavior: scrollMode() }); return; }
+    ui.going = page;
     transition(function () {
+      if (ui.going === page) ui.going = '';
       showPage(page, true);
       window.scrollTo(0, at == null ? ui.left[page] || 0 : at);
     });
@@ -8434,6 +8539,7 @@
   // Once the page is scrolled the shelf slides up under the masthead until only its edge, with the years on it, is left:
   // --shelf-hide is how much of it goes, and --edge-h what stays.
   // Folded away, only its bar is left, and that is what stays.
+  let edgeKept = 0;
   // after the page is drawn again, the shelf is measured once, just before the next frame, when the browser lays the page out anyway
   let shelfFrame = 0;
   function shelfSoon() {
@@ -8445,11 +8551,15 @@
     if (ui.shelfMoving) return;
     const shelf = $('#shelf');
     const edge = shelf.querySelector('.dm-edge');
+    // back on the plan it is nearly always as it was, and with that set before anything is measured the page is styled only once
+    if (!shelf.hidden && edgeKept) setSize('--edge-h', edgeKept);
     const all = shelf.hidden ? 0 : shelf.offsetHeight;
     const bar = shelf.matches('.is-shut, .is-drop') || !edge;
     const keep = !all || bar ? all : Math.ceil(shelf.getBoundingClientRect().bottom - edge.getBoundingClientRect().top);
-    setRootSize('--edge-h', keep);
-    setRootSize('--shelf-hide', Math.max(0, all - keep));
+    setSize('--edge-h', keep);
+    if (!all) return;
+    edgeKept = keep;
+    setSize('--shelf-hide', all - keep, shelf);
   }
   // The whole shelf is one drop-down. At the top of the plan it opens in its place, and the choice is remembered. Further
   // down, where only the bar of a folded shelf is on screen, it drops down over the plan and goes back up once it is used.
@@ -8557,7 +8667,7 @@
       case 'redo': stepHistory(false); break;
       case 'grid-view': {
         const view = el.dataset.view;
-        transition(function () { setGridView(view); }, true);
+        glide(function () { setGridView(view); });
         break;
       }
       case 'assign-open': openAssign(el.dataset.code); break;
@@ -8610,7 +8720,7 @@
       }
       case 'year-toggle': {
         const fold = el.getAttribute('aria-expanded') === 'true';
-        transition(function () { setYearFold(+el.dataset.y, fold); }, true);
+        glide(function () { setYearFold(+el.dataset.y, fold); });
         break;
       }
       case 'shelf-toggle': setShelf($('#shelf').classList.contains('is-shut')); break;
@@ -9365,7 +9475,7 @@ ui.tab = ui.degreeTab = 'pre2027';
   });
 
   if (window.ResizeObserver) {
-    new ResizeObserver(function () { setRootSize('--head-h', $('.topbar').offsetHeight); }).observe($('.topbar'));
+    new ResizeObserver(function () { setSize('--head-h', $('.topbar').offsetHeight); }).observe($('.topbar'));
     new ResizeObserver(syncShelf).observe($('#shelf'));
     new ResizeObserver(syncGridBar).observe($('#gridbar'));
   }

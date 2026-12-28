@@ -55,16 +55,16 @@
   --gutter-r: max(28px, env(safe-area-inset-right, 0px));
   /* the usual sizes, so the page is not restyled as it opens; app.js corrects them where they differ */
   --head-h: 65px;
-  --edge-h: 52px;
+  --edge-h: 34px;
   --edge-face: 34px;
-  --shelf-hide: 194px;
+  --shelf-hide: 247px;
   --bar-h: 0px;
   --bar-hide: 0px;
   --foot-h: 0px;
   --stick-h: calc(var(--head-h) + var(--edge-h) + var(--bar-h) + 14px);
   color-scheme: light;
 }
-@media (max-width: 760px) { :root { --head-h: 57px; --edge-h: 34px; --shelf-hide: 299px; --bar-hide: 54px; } }
+@media (max-width: 760px) { :root { --head-h: 57px; --shelf-hide: 299px; --bar-hide: 54px; } }
 /* ---------------------------------------------------------------- base */
 *, *::before, *::after { box-sizing: border-box; }
 /* what is scrolled to, or reached with the Tab key, stays clear of the header and of what lies along the foot of the screen */
@@ -82,7 +82,8 @@ p { text-wrap: pretty; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .cover :focus-visible, .shelf .dm-edge :focus-visible, .site-footer :focus-visible, #toast :focus-visible { outline-color: var(--gold-soft); }
 #plan-heading:focus, #checks-heading:focus, #details-heading:focus, .session:focus, .year:focus, .modal:focus, .enq-card:focus { outline: none; }
-::selection { background: var(--gold-soft); color: var(--ink); }
+/* not on the root itself: with a rule of this kind there, Chrome styles every element of the page again for each cross-fade */
+body *::selection { background: var(--gold-soft); color: var(--ink); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .skip-link { position: fixed; left: 12px; top: 12px; z-index: 100; padding: 11px 16px; border-radius: var(--r-btn); background: var(--ink); color: #fff; font-weight: 600; text-decoration: none; transform: translateY(-300%); }
 .skip-link:focus { transform: none; }
@@ -226,7 +227,10 @@ button.hero-pill:hover, a.hero-pill:hover { color: var(--gold-soft); }
 /* the stage the student is at has a light where the other facts have a line before them, so that it takes no room of its own.
    The light beats a few times as the page opens and then rests */
 .hp-stage { position: relative; border-color: transparent; }
-.hp-stage::before { content: ""; position: absolute; left: 1px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--gold-soft); animation: beat 1.6s ease-in-out .6s 4; }
+.hp-stage::before { content: ""; position: absolute; left: 1px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--gold-soft); }
+/* its glow is drawn once, and only grows and fades, which the graphics card does on its own. Drawing it afresh for every step of the
+   beat kept the whole page busy for as long as it lasted */
+.hp-stage::after { content: ""; position: absolute; left: 1px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; box-shadow: 0 0 0 5px rgba(227, 199, 116, .22), 0 0 14px 3px rgba(227, 199, 116, .8); opacity: 0; transform: scale(.44); pointer-events: none; animation: beat 1.6s ease-in-out .6s 4; }
 .why-text { flex-basis: 100%; margin: 8px 14px 0; max-width: 92ch; color: #F6DFE5; font-size: 14px; line-height: 1.6; }
 .why-text b { color: #fff; }
 .cover-side { display: flex; flex-direction: column; justify-content: space-between; align-items: center; gap: 10px; }
@@ -359,7 +363,7 @@ body:not([data-page="plan"]) .progress .bar { margin-bottom: 0; }
 
 /* the year has a line to itself and each session's name stands under its own stack, so neither can run into the other */
 @media (min-width: 901px) {
-  :root { --edge-h: 52px; --edge-face: 52px; }
+  :root { --edge-h: 52px; --edge-face: 52px; --shelf-hide: 194px; }
   .dm-edge { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-content: center; gap: 0 clamp(6px, 1vw, 14px); height: 52px; }
   .dm-y, .dm-s { min-height: 24px; justify-self: start; }
   .dm-y { grid-column: 1 / -1; }
@@ -1065,7 +1069,7 @@ body.guide-pinned :is(.enq, #toast, #xray-note, .tour-prompt) { bottom: calc(var
 @keyframes sweep { to { left: 110%; } }
 @keyframes card-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes glow { 35% { filter: brightness(1.4); } }
-@keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(227, 199, 116, .22), 0 0 14px 3px rgba(227, 199, 116, .8); } }
+@keyframes beat { 50% { opacity: 1; transform: none; } }
 /* a word comes up from behind the line it stands on. The clip moves with the word, so its lower edge stays where the line is */
 @keyframes word-up { from { transform: translateY(110%) rotate(2deg); clip-path: inset(-20% -8% 110% -8%); } to { transform: none; clip-path: inset(-20% -8% -25% -8%); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(12px); } }
@@ -1090,15 +1094,16 @@ body.guide-pinned :is(.enq, #toast, #xray-note, .tour-prompt) { bottom: calc(var
 .bar.glow > span, .year-bar.year-glow { animation: glow 1.4s ease-out; }
 .session-head.is-celebrating, .year-bar.is-celebrating { overflow: hidden; }
 .is-celebrating::after { content: ""; position: absolute; inset: 0 auto 0 -40%; width: 40%; background: linear-gradient(100deg, transparent, rgba(227, 199, 116, .6), transparent); animation: sweep 1.5s ease-out forwards; pointer-events: none; }
-html.vt-cards .subj { view-transition-name: var(--vt); }
-html.vt-cards .shelf { view-transition-name: wslsa-shelf; }
-html.vt-cards .topbar { view-transition-name: wslsa-top; }
-html.vt-cards .gridbar.is-searching { view-transition-name: wslsa-bar; }
-html.vt-cards .mover { view-transition-name: wslsa-mover; }
 ::view-transition-group(*) { animation-duration: .36s; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
-::view-transition-group(wslsa-shelf), ::view-transition-group(wslsa-bar) { z-index: 4; }
-::view-transition-group(wslsa-top) { z-index: 5; }
+/* while the plan glides, what moves has the colour of the page behind it and a place of its own in the stack. So a year closes over
+   the one before it like a blind, or draws back from it, and nothing shows through on the way */
+#grid.is-gliding > :is(.year, .grid-actions) { position: relative; z-index: 0; background: var(--page); }
+#grid.is-gliding > .has-arrivals { z-index: 1; }
+#grid.is-gliding .is-folded .year-bar { position: relative; top: 0; z-index: 2; background: var(--page); }
+:where(.subj.is-flying) { background: var(--page); }
+.subj.is-flying { z-index: 1; transition: none; }
+.sessions.is-leaving { position: absolute; }
 
 /* ---------------------------------------------------------------- a pointer that hovers: quieter tools wait for it */
 @media (hover: hover) and (pointer: fine) {
@@ -1134,7 +1139,7 @@ html.vt-cards .mover { view-transition-name: wslsa-mover; }
   .dock, .say { column-gap: 6px; }
   .hero-meta { margin-left: -11px; }
   .hero-pill { padding-inline: 10px; }
-  .hp-stage::before { left: -1px; }
+  .hp-stage::before, .hp-stage::after { left: -1px; }
 }
 @media (max-width: 1240px) {
   .crest-text small { display: none; }

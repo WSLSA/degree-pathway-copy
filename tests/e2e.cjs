@@ -2009,13 +2009,118 @@ async function renderPdf(page, key, mode, orient, file) {
   const mo = await newPage(browser, { reducedMotion: 'no-preference' });
   await mo.goto(APP);
   await mo.evaluate(() => { localStorage.clear(); WSLSA.select('2785|BASE'); });
-  await mo.click('[data-action="load"][data-load="PT"]');
-  check(await mo.evaluate(() => document.documentElement.classList.contains('vt-cards')), 'changing the load should run a view transition with gliding cards');
-  await mo.waitForFunction(() => /part-time/.test(document.querySelector('.year-bar h2 small').textContent));
-  await mo.waitForTimeout(500);
-  await mo.click('[data-action="load"][data-load="FT"]');
-  await mo.waitForFunction(() => !/part-time/.test(document.querySelector('.year-bar h2 small').textContent));
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards'));
+  // the plan moves by itself, and never as a picture laid over the page: a picture hid the word on the raised tab and the support button
+  const landed = () => soon(mo, () => !document.querySelector('#grid.is-gliding, #grid .is-flying, #grid .is-leaving, #grid .has-arrivals'));
+  await mo.evaluate(() => document.querySelector('#year-1').scrollIntoView());
+  await mo.waitForTimeout(80);
+  // each change is held still at several moments on its way, and what lies over the plan has to be on top at every one
+  const held = act => mo.evaluate(src => {
+    const top = sel => { const el = document.querySelector(sel); const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && el.contains(at); };
+    eval('(' + src + ')')();
+    const all = document.getAnimations();
+    const mine = all.filter(a => !(a instanceof CSSTransition) && a.effect.target.closest('#grid, #site-foot') && a.effect.getTiming().duration === 360);
+    mine.forEach(a => a.pause());
+    const over = [0, 60, 150, 300].map(t => { mine.forEach(a => { a.currentTime = t; }); return top('.page-tab[aria-current]') && top('.enq-pill') && top('.crest-text'); });
+    const out = { moving: mine.length, flying: document.querySelectorAll('#grid.is-gliding .is-flying').length, over: over.every(Boolean), pictures: all.filter(a => /view-transition/.test(a.effect.pseudoElement || '')).length };
+    mine.forEach(a => a.finish());
+    return out;
+  }, act.toString());
+  const toPart = await held(() => document.querySelector('[data-action="load"][data-load="PT"]').click());
+  check(toPart.moving > 2 && toPart.flying > 0 && toPart.over && toPart.pictures === 0, `changing the load should have the subjects glide to their new places under the top bar, got ${JSON.stringify(toPart)}`);
+  check(await landed() && /part-time/.test(await mo.textContent('.year-bar h2 small')), 'and leave them there');
+  const toFull = await held(() => document.querySelector('[data-action="load"][data-load="FT"]').click());
+  check(toFull.moving > 2 && toFull.over && toFull.pictures === 0 && await landed() && !/part-time/.test(await mo.textContent('.year-bar h2 small')), `and back, got ${JSON.stringify(toFull)}`);
+  check(await mo.evaluate(() => !document.documentElement.style.getPropertyValue('--shelf-hide')), 'the height of the shelf should be kept on the shelf, as every element of the page is styled again for a change on the root');
+  await mo.evaluate(() => document.querySelector('#year-1').scrollIntoView());
+  const folds = await held(() => document.querySelector('#year-1 .year-toggle').click());
+  check(folds.moving > 1 && folds.over && folds.pictures === 0, `closing a year should leave the word on the raised tab in sight, got ${JSON.stringify(folds)}`);
+  check(await landed() && await mo.evaluate(() => { const b = document.getElementById('year-1-body'); return b.hidden && !b.inert && !b.hasAttribute('style'); }), 'a closed year should be tidied away');
+  // a year opened again while it is still closing is open, and a second press never waits for the first
+  const again = await mo.evaluate(() => { const t = () => document.querySelector('#year-1 .year-toggle').click(); t(); t(); t(); return document.querySelector('#year-1 .year-toggle').getAttribute('aria-expanded'); });
+  check(again === 'true' && await landed() && await mo.evaluate(() => { const b = document.getElementById('year-1-body'); return !b.hidden && !b.inert && !b.hasAttribute('style') && getComputedStyle(b).opacity === '1' && getComputedStyle(b).position === 'static'; }), 'a year that is opened while it closes should end up open');
+  const spot = async sel => { const r = await (await mo.$(sel)).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+  await mo.evaluate(() => document.querySelector('#year-2').scrollIntoView({ block: 'center' }));
+  await mo.waitForTimeout(80);
+  const [one, two] = [await spot('#year-1 .year-toggle').catch(() => null), await spot('#year-2 .year-toggle')];
+  const load = await spot('.page-tab[data-page="checks"]');
+  await mo.mouse.click(...two);
+  await mo.mouse.click(...load);
+  check(await soon(mo, () => document.body.dataset.page === 'checks' && document.getElementById('year-2').classList.contains('is-folded')) && !!one, 'a tab pressed while a year closes should be opened');
+  // the pages cross-fade as pictures, and a press during that ends it and counts
+  const next = await spot('.page-tab[data-page="degree"]');
+  const last = await spot('.page-tab[data-page="checks"]');
+  await mo.mouse.click(...next);
+  await mo.waitForFunction(() => document.body.dataset.page === 'degree');
+  await mo.mouse.click(...last);
+  check(await soon(mo, () => document.body.dataset.page === 'checks'), 'a tab pressed while another page comes up should be opened');
+  // nor is one lost that comes before the first has changed anything at all
+  await mo.evaluate(() => ['degree', 'checks'].forEach(n => document.querySelector('.page-tab[data-page="' + n + '"]').click()));
+  const still = () => soon(mo, () => !document.getAnimations().some(a => /view-transition/.test(a.effect.pseudoElement || '')));
+  await mo.waitForTimeout(450);
+  check(await still() && await mo.evaluate(() => document.body.dataset.page) === 'checks', 'two tabs pressed one straight after the other should open the second');
+  // on a phone the tabs have icons, and a press can land on one
+  await mo.setViewportSize({ width: 390, height: 844 });
+  await mo.waitForTimeout(120);
+  const icon = await spot('.page-tab[data-page="checks"] svg');
+  await mo.mouse.click(...await spot('.page-tab[data-page="degree"] svg'));
+  await mo.waitForFunction(() => document.body.dataset.page === 'degree');
+  await mo.mouse.click(...icon);
+  check(await soon(mo, () => document.body.dataset.page === 'checks') && mo.errors.length === 0, `an icon pressed while another page comes up should count as well, got ${mo.errors.join('; ')}`);
+  await mo.waitForTimeout(450);
+  await still();
+  await mo.setViewportSize({ width: 1360, height: 900 });
+  await mo.waitForTimeout(120);
+  const cross = '#advisory [data-action="check-dismiss"]';
+  const before = await mo.$$eval(cross, b => b.length);
+  const fewer = n => soon(mo, ([q, k]) => document.querySelectorAll(q).length === k, [cross, before - n]);
+  await mo.mouse.click(...await spot(cross));
+  const wentOnce = await fewer(1);
+  await mo.mouse.click(...await spot(cross));
+  check(before > 1 && wentOnce && await fewer(2), `two checks dismissed one straight after the other should both go, got ${before} and then ${await mo.$$eval(cross, b => b.length)}`);
+  // the pictures these pages move with have to leave the word on the raised tab in sight as well, so its crimson is counted halfway
+  await mo.waitForTimeout(450);
+  await still();
+  const raised = await (await mo.$('.page-tab[aria-current]')).boundingBox();
+  const crimson = async () => mo.evaluate(async b64 => {
+    const im = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'image/png' }));
+    const pen = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }).getContext('2d');
+    pen.drawImage(im, 0, 0);
+    const d = pen.getImageData(0, 0, im.width, im.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] - d[i + 1] > 60 && d[i] - d[i + 2] > 40 && d[i + 1] < 90) n++;
+    return n;
+  }, (await mo.screenshot({ clip: raised })).toString('base64'));
+  const pictures = await mo.evaluate(q => new Promise(done => {
+    document.querySelector(q).click();
+    const from = performance.now();
+    const look = () => {
+      const a = document.getAnimations().filter(x => /view-transition/.test(x.effect.pseudoElement || ''));
+      if (!a.length && performance.now() - from < 3000) { setTimeout(look, 5); return; }
+      a.forEach(x => { x.pause(); x.currentTime = 90; });
+      done(a.length);
+    };
+    look();
+  }), cross);
+  const halfway = await crimson();
+  await mo.evaluate(() => document.getAnimations().forEach(a => { if (/view-transition/.test(a.effect.pseudoElement || '')) a.finish(); }));
+  await still();
+  const settled = await crimson();
+  check(pictures > 0 && settled > 50 && halfway > settled * 0.8, `dismissing a check should leave the word on the raised tab in sight, got ${halfway} of ${settled} points of it from ${pictures} pictures`);
+  await mo.evaluate(() => { localStorage.clear(); });
+  await mo.reload();
+  await mo.waitForFunction(() => window.WSLSA);
+  await mo.evaluate(() => { history.replaceState(null, '', location.pathname); WSLSA.select('2785|BASE'); document.querySelector('.page-tab[data-page="plan"]').click(); });
+  await mo.waitForFunction(() => document.body.dataset.page === 'plan' && !document.getAnimations().some(a => /view-transition/.test(a.effect.pseudoElement || '')));
+  // the top is written only when it has changed, so its light is not started afresh by a change further down
+  check(await mo.evaluate(() => { const parts = [document.querySelector('#hero-title .w'), document.querySelector('#hero-meta .hp-stage')]; WSLSA.select('2785|BASE'); return parts.every(e => e.isConnected); }), 'the top of the page should be left alone when nothing in it has changed');
+  // a tick changes the stage where it stands, and Undo draws the whole page again
+  const stages = await mo.evaluate(() => { const name = () => document.querySelector('.hp-stage').textContent.slice(0, 7); const seen = [name()]; document.querySelectorAll('#year-1 [data-action="session-done"]').forEach(b => b.click()); seen.push(name()); document.querySelector('#section-tools [data-action="undo"]').click(); seen.push(name()); return seen.join(', '); });
+  check(stages === 'Stage 1, Stage 2, Stage 1', `the stage should follow a tick and its undoing, got ${stages}`);
+  await mo.evaluate(() => WSLSA.select('2785|BASE'));
+  await landed();
+  const beat = await mo.evaluate(() => { const rules = Array.from(document.styleSheets).filter(s => !s.href).flatMap(s => Array.from(s.cssRules)); const steps = Array.from(rules.find(r => r.name === 'beat').cssRules).flatMap(k => Array.from(k.style)); return [getComputedStyle(document.querySelector('.hp-stage'), '::after').animationName, getComputedStyle(document.querySelector('.hp-stage'), '::before').animationName, ...new Set(steps)].join(' '); });
+  check(beat === 'beat none opacity transform', `the light of the stage should only fade and grow, which needs no drawing, got ${beat}`);
+  check(await mo.evaluate(() => getComputedStyle(document.querySelector('#grid .subj-title'), '::selection').backgroundColor) === 'rgb(227, 199, 116)', 'selected words should be on gold');
   await mo.selectOption('#sel-degree', '2848');
   check(!!(await mo.$('#grid.is-entering')), 'choosing a degree should settle the cards in');
   // its name comes up word by word, with its books, and is plain text again afterwards
@@ -2066,22 +2171,22 @@ async function renderPdf(page, key, mode, orient, file) {
   await mo.waitForTimeout(1100);
   const glide = await mo.evaluate(() => { const c = WSLSA.context().slots.find(s => !s.pending && !s.done); return c.id; });
   await mo.click(`#slot-${glide} [data-action="clear"]`);
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards'));
-  check(await mo.evaluate(id => !!document.querySelector('#slot-' + id + '.is-pending'), glide), 'a change inside a view transition should still land');
+  await landed();
+  check(await mo.evaluate(id => !!document.querySelector('#slot-' + id + '.is-pending'), glide), 'a change that is on the move should land');
   await mo.click('[data-action="grid-view"][data-view="action"]');
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && document.getElementById('grid').classList.contains('view-action'));
-  check(await mo.$$eval('#grid .subj', c => c.filter(x => x.getClientRects().length).every(x => x.classList.contains('is-action'))), 'changing the view inside a view transition should still land');
+  await mo.waitForFunction(() => !document.querySelector('#grid.is-gliding') && document.getElementById('grid').classList.contains('view-action'));
+  check(await mo.$$eval('#grid .subj', c => c.filter(x => x.getClientRects().length).every(x => x.classList.contains('is-action'))), 'changing the view should show only what is open');
   await mo.click('[data-action="grid-view"][data-view="all"]');
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && !document.getElementById('grid').classList.contains('view-action'));
+  await mo.waitForFunction(() => !document.querySelector('#grid.is-gliding') && !document.getElementById('grid').classList.contains('view-action'));
   await mo.click('#section-tools [data-action="undo"]');
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && /Undid/.test(document.getElementById('toast').textContent));
+  await mo.waitForFunction(() => !document.querySelector('#grid.is-gliding') && /Undid/.test(document.getElementById('toast').textContent));
   await mo.click('#section-tools [data-action="redo"]');
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && /Redid/.test(document.getElementById('toast').textContent));
+  await mo.waitForFunction(() => !document.querySelector('#grid.is-gliding') && /Redid/.test(document.getElementById('toast').textContent));
   await mo.click('#year-2 [data-action="year-toggle"]');
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && document.getElementById('year-2').classList.contains('is-folded'));
-  check(await mo.isHidden('#year-2-body'), 'folding a year inside a view transition should still land');
+  await mo.waitForFunction(() => !document.querySelector('#grid.is-gliding') && document.getElementById('year-2').classList.contains('is-folded'));
+  check(await mo.isHidden('#year-2-body'), 'folding a year should put its subjects away');
   await mo.click('#year-2 [data-action="year-toggle"]');
-  await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards') && !document.getElementById('year-2').classList.contains('is-folded'));
+  await mo.waitForFunction(() => !document.querySelector('#grid.is-gliding') && !document.getElementById('year-2').classList.contains('is-folded'));
   // a name that is being typed changes with every letter, so it stays still
   await mo.evaluate(() => {
     const s = WSLSA.state();
@@ -4359,6 +4464,19 @@ async function renderPdf(page, key, mode, orient, file) {
   await lively.waitForTimeout(300);
   check(await lively.evaluate(() => Array.from(document.querySelectorAll('*')).every(e => { const s = getComputedStyle(e); return (s.backdropFilter || 'none') === 'none'; })), 'nothing should blur what lies behind it, as that made scrolling stutter');
   check(await lively.evaluate(() => { const c = document.getElementById('bg-canvas'); if (c.hidden) return false; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i]) return true; return false; }), 'with motion allowed the background should be drawing');
+  // counted over eight drawings, however long this computer takes over them
+  const calls = await lively.evaluate(() => new Promise(done => {
+    const own = window.requestAnimationFrame;
+    const pen = document.getElementById('bg-canvas').getContext('2d');
+    const wipe = pen.clearRect;
+    const from = performance.now();
+    const n = { asked: 0, drawn: 0 };
+    const stop = () => { window.requestAnimationFrame = own; delete pen.clearRect; n.ms = Math.round(performance.now() - from); done(n); };
+    window.requestAnimationFrame = f => { n.asked++; return own.call(window, f); };
+    pen.clearRect = function () { if (++n.drawn === 8) setTimeout(stop, 0); return wipe.apply(pen, arguments); };
+    setTimeout(stop, 8000);
+  }));
+  check(calls.drawn >= 2 && calls.drawn <= calls.ms / 45 + 2 && calls.asked <= calls.drawn + 3, `the lights should be drawn at most about twenty times a second, with nothing running in between, got ${JSON.stringify(calls)}`);
   // the page colour is on the root, and the lights rest while the cover is out of sight
   check(await lively.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(document.documentElement).backgroundColor === 'rgb(255, 255, 255)'), 'the page colour should be on the root');
   await lively.evaluate(() => window.scrollTo(0, 2400));
@@ -4395,7 +4513,7 @@ async function renderPdf(page, key, mode, orient, file) {
     await met.waitForTimeout(300);
     const most = await met.evaluate(part => {
       const c = document.getElementById('bg-canvas');
-      const note = Math.ceil((document.querySelector('.hero-note').getBoundingClientRect().top - c.getBoundingClientRect().top) / 2);
+      const note = Math.ceil((document.querySelector('.hero-note').getBoundingClientRect().top - c.getBoundingClientRect().top) * c.height / c.getBoundingClientRect().height);
       const strongest = (y, wide, tall) => { const d = c.getContext('2d').getImageData(0, y, wide, tall).data; let m = 0; for (let i = 3; i < d.length; i += 4) m = Math.max(m, d[i]); return m; };
       return [strongest(0, Math.floor(c.width * part), c.height), strongest(note, c.width, c.height - note)];
     }, across);
