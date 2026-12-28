@@ -1,5 +1,5 @@
 {
-  "about": "The order each 2027 pathway is shown in. scripts/recommended.py lays the subjects of data/wslsa-2027.json and data/handbook-degrees.json out by it for build_app.py and validate_data.py, so this file is the one to edit when the recommended pathway changes. A session is a year and a letter, such as 1A for Year 1 Autumn. In law, each list is the law subjects of that session in the order they are shown, and an alternate is an LLB Alternate slot with the subject suggested for it. In moves, a subject goes from its session in the workbook to the one given here, and a choice with no code of its own is named by its place in the workbook, such as 2S4 for the fourth row of Year 2 Spring. Everything not named stays in the session the workbook has it in.",
+  "about": "The order each 2027 pathway is shown in. scripts/recommended.py lays the subjects of data/wslsa-2027.json and data/handbook-degrees.json out by it for build_app.py and validate_data.py, so this file is the one to edit when the recommended pathway changes. A session is a year and a letter, such as 1A for Year 1 Autumn. In law, each list is the law subjects of that session in the order they are shown, with LLB Alternate standing for a slot whose subject is left to the student. In moves, a subject goes from its session in the workbook to the one given here, and a choice with no code of its own is named by its place in the workbook, such as 2S4 for the fourth row of Year 2 Spring. Everything not named stays in the session the workbook has it in.",
   "source": "The suggested full-time pathway for the 2848 Bachelor of Laws starting in Autumn 2027, and the same order carried into the double degrees",
   "law": [
     {
@@ -10,10 +10,10 @@
         "1S": ["LAWS 2018", "LAWS 2013"],
         "2A": ["LAWS 2003", "LAWS 2019"],
         "2S": ["LAWS 2008", "LAWS 3103"],
-        "3A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", {"alternate": "LAWS 4008"}],
-        "3S": ["LAWS 3045", "LAWS 3081", "LAWS 3100", {"alternate": "LAWS 3067"}],
-        "4A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 4003"}],
-        "4S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 2005"}, {"alternate": "LAWS 3071"}]
+        "3A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", "LLB Alternate"],
+        "3S": ["LAWS 3045", "LAWS 3081", "LAWS 3100", "LLB Alternate"],
+        "4A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", "LLB Alternate"],
+        "4S": ["LAWS 3102", "LAWS 4014", "LLB Alternate", "LLB Alternate"]
       }
     },
     {
@@ -29,9 +29,9 @@
         "3S": ["LAWS 3103"],
         "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099"],
         "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100"],
-        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 2005"}],
-        "5S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 4008"}, {"alternate": "LAWS 3067"}],
-        "6A": [{"alternate": "LAWS 4003"}, {"alternate": "LAWS 3071"}]
+        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", "LLB Alternate"],
+        "5S": ["LAWS 3102", "LAWS 4014", "LLB Alternate", "LLB Alternate"],
+        "6A": ["LLB Alternate", "LLB Alternate"]
       }
     },
     {
@@ -43,12 +43,12 @@
         "1S": ["LAWS 2018", "LAWS 2013"],
         "2A": ["LAWS 2003", "LAWS 2019"],
         "2S": ["LAWS 2008"],
-        "3A": [{"alternate": "LAWS 4008"}],
+        "3A": ["LLB Alternate"],
         "3S": ["LAWS 3103"],
-        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", {"alternate": "LAWS 4003"}],
+        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", "LLB Alternate"],
         "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100"],
-        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 2005"}],
-        "5S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 3067"}, {"alternate": "LAWS 3071"}]
+        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", "LLB Alternate"],
+        "5S": ["LAWS 3102", "LAWS 4014", "LLB Alternate", "LLB Alternate"]
       }
     },
     {
@@ -61,10 +61,10 @@
         "2S": ["LAWS 2008"],
         "3A": ["LAWS 2019"],
         "3S": ["LAWS 3103"],
-        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", {"alternate": "LAWS 4008"}],
-        "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100", {"alternate": "LAWS 3067"}],
-        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", {"alternate": "LAWS 4003"}],
-        "5S": ["LAWS 3102", "LAWS 4014", {"alternate": "LAWS 2005"}, {"alternate": "LAWS 3071"}]
+        "4A": ["LAWS 3082", "LAWS 3018", "LAWS 3099", "LLB Alternate"],
+        "4S": ["LAWS 3045", "LAWS 3081", "LAWS 3100", "LLB Alternate"],
+        "5A": ["LAWS 2020", "LAWS 3101", "LAWS 4015", "LLB Alternate"],
+        "5S": ["LAWS 3102", "LAWS 4014", "LLB Alternate", "LLB Alternate"]
       }
     }
   ],
@@ -105,7 +105,7 @@
      "why": "All three run in Spring only."}
   ],
   "sessions": {
-    "about": "Where the 2027 Handbook has changed since the workbook was made, for the Law subjects this file names: the 19 core subjects and the five suggested as LLB Alternates. All 24 pages were read on 28 December 2026, and the ones not listed here were the same. A subject with nothing published yet is TBC in the one session it is planned to run in.",
+    "about": "Where the 2027 Handbook has changed since the workbook was made, for the 19 core Law subjects and five of the LLB Alternates (LAWS 2005, LAWS 3067, LAWS 3071, LAWS 4003 and LAWS 4008). All 24 pages were read on 28 December 2026, and the ones not listed here were the same. A subject with nothing published yet is TBC in the one session it is planned to run in.",
     "older": {
       "about": "Where the 2027 Handbook has the pre-2027 law subjects that current students can still take, read on 28 December 2026. ECON 2002 has no 2027 page.",
       "LAWS 1009": {"autumn": "—", "spring": "PS CA PC ON"},

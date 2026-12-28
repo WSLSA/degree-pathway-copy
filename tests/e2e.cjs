@@ -1916,8 +1916,8 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await commute([['ON', 'CA'], ['PS']]) === '', 'a subject with an online offering should not force a trip');
   check(/^3 Campuses/.test(await commute([['HA'], ['CA'], ['PS']])), 'three far campuses should say three');
 
-  // ---------------------------------------------------------------- auto-suggest open slots, with one-click undo
-  await ux.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
+  // ---------------------------------------------------------------- auto-fill open slots, with one-click undo
+  await ux.evaluate(() => { localStorage.clear(); WSLSA.select('2758|BASE'); });
   await ux.selectOption('#sel-campus', 'PS');
   const openNow = () => ux.evaluate(() => WSLSA.context().slots.filter(s => s.pending).length);
   const openBefore = await openNow();
@@ -1928,8 +1928,8 @@ async function renderPdf(page, key, mode, orient, file) {
     const codes = c.slots.filter(s => !s.pending).map(s => s.code);
     return { n: chosen.length, bad: chosen.filter(s => s.offer.tbc || s.offer.none || (s.offer.codes.indexOf('PS') < 0 && s.offer.codes.indexOf('ON') < 0)).map(s => s.code), dupes: codes.length - new Set(codes).size };
   });
-  check(await openNow() < openBefore && sug.n > 0 && !sug.bad.length && sug.dupes === 0, `suggestions should run in that session at the campus or online, with no repeats, got ${JSON.stringify(sug)}`);
-  check(/Suggested/.test(await ux.textContent('#toast')) && !!(await ux.$('#toast [data-action="undo"]')), 'suggesting should offer an undo');
+  check(await openNow() < openBefore && sug.n > 0 && !sug.bad.length && sug.dupes === 0, `what is filled should run in that session at the campus or online, with no repeats, got ${JSON.stringify(sug)}`);
+  check(new RegExp('Filled ' + sug.n + ' open choices?\\b.*The other 5 choices are yours to make').test(await ux.textContent('#toast')) && !!(await ux.$('#toast [data-action="undo"]')), `filling should say what it did and offer an undo, got "${await ux.textContent('#toast')}"`);
   await ux.click('#section-tools [data-action="undo"]');
   check(await openNow() === openBefore, 'undo should restore the open slots');
   await ux.selectOption('#sel-campus', '');
@@ -1960,7 +1960,7 @@ async function renderPdf(page, key, mode, orient, file) {
 
   // ---------------------------------------------------------------- windows: focus trap, inert page, focus returns, Esc
   await ux.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
-  const opener = await ux.$('[data-action="picker-open"]');
+  const opener = await ux.$(`#slot-${await ux.evaluate(() => WSLSA.context().slots.find(s => s.kind === 'llb').id)} [data-action="picker-open"]`);
   await opener.focus();
   await ux.keyboard.press('Enter');
   check(await ux.evaluate(() => document.getElementById('app').inert) && await ux.evaluate(() => !!document.activeElement.closest('.modal')), 'a window should make the page inert and take focus');
@@ -2266,50 +2266,91 @@ async function renderPdf(page, key, mode, orient, file) {
   }
 
   if (part('planning')) {
-  // ---------------------------------------------------------------- the LLB Alternates the recommended pathway suggests
+  // ---------------------------------------------------------------- the LLB Alternates are the student's own to choose
   {
   const sg = await newPage(browser);
   await sg.goto(APP);
+  // on every pathway, in both structures, an open LLB Alternate names no subject and Auto-fill leaves it open
+  const put = await sg.evaluate(() => {
+    const out = { slots: 0, named: [], filled: [], used: [], menu: [], fills: 0 };
+    const change = (id, value) => { const e = document.getElementById(id); e.value = value; e.dispatchEvent(new Event('change', { bubbles: true })); };
+    const kindOf = s => (s.orig || s).kind;
+    WSLSA.keys().forEach(key => ['2027', 'pre2027'].forEach(cohort => {
+      localStorage.clear();
+      WSLSA.select(key);
+      change('sel-cohort', cohort);
+      const c = WSLSA.context();
+      const at = key + ' ' + cohort;
+      const alternates = c.slots.filter(s => s.kind === 'llb');
+      out.slots += alternates.length;
+      alternates.forEach(s => { const card = document.getElementById('slot-' + s.id); if (!s.pending || /LAWS \d{4}|suggest/i.test(card.outerHTML)) out.named.push(at + ' ' + s.id); });
+      const list = new Set((c.deg.byComp[c.deg.llbComponent] || []).map(e => e.code));
+      const can = c.slots.filter(s => s.pending && ['inline', 'pool'].includes(kindOf(s))).length;
+      const button = document.querySelector('#section-tools [data-action="suggest"]');
+      if (!!button !== can > 0) out.menu.push(at + ' ' + can);
+      if (!button) return;
+      const had = new Set(c.slots.filter(s => !s.pending).map(s => s.code));
+      button.click();
+      const after = WSLSA.context().slots;
+      out.fills++;
+      after.filter(s => ['llb', 'elective'].includes(kindOf(s)) && !s.pending).forEach(s => out.filled.push(at + ' ' + s.code));
+      after.filter(s => !s.pending && !had.has(s.code) && list.has(s.code)).forEach(s => out.used.push(at + ' ' + s.code));
+      document.querySelector('#section-tools [data-action="undo"]').click();
+    }));
+    localStorage.clear();
+    return out;
+  });
+  check(put.slots === 49 * 5 + 49 * 8 && !put.named.length, `no open LLB Alternate should name a subject, got ${put.slots} slots, ${put.named.slice(0, 4)}`);
+  check(put.fills > 40 && !put.filled.length && !put.used.length, `Auto-fill should never choose an LLB Alternate or an elective, got ${put.fills} plans, ${put.filled.concat(put.used).slice(0, 4)}`);
+  check(!put.menu.length, `Auto-fill should be in the menu only where there is something it can fill, got ${put.menu.slice(0, 4)}`);
+  // the window for a slot is the whole list, in its own order, and one for an elective lists nothing until it is searched
   await sg.evaluate(() => { localStorage.clear(); WSLSA.select('2848|BASE'); });
-  const offers = () => sg.$$eval('#grid .subj-suggest', els => els.map(e => { const s = WSLSA.context().byId[e.closest('.subj').dataset.slot]; return s.year + s.session[0] + ' ' + e.querySelector('.io-code').textContent + (e.querySelector('.io-note') ? ' (' + e.querySelector('.io-note').textContent + ')' : ''); }).join(', '));
-  const all = '3A LAWS 4008, 3S LAWS 3067, 4A LAWS 4003, 4S LAWS 2005 (Autumn only so far), 4S LAWS 3071 (Autumn only so far)';
-  check(await offers() === all, `each LLB Alternate slot should carry its suggestion, got ${await offers()}`);
-  const revenue = await sg.evaluate(() => WSLSA.context().slots.find(s => s.kind === 'llb' && s.year === 3 && s.session === 'Autumn').id);
-  // one press takes it, Undo and Clear bring the suggestion back
-  await sg.click(`#slot-${revenue} [data-action="suggested"]`);
-  check(await sg.evaluate(id => WSLSA.context().byId[id].code, revenue) === 'LAWS 4008' && /LAWS 4008 Revenue Law set for Year 3 Autumn/.test(await sg.textContent('#toast')) && !(await sg.$(`#slot-${revenue} .subj-suggest`)) && !(await sg.evaluate(() => WSLSA.context().edit)), 'one press should take the suggestion, with no edited copy needed');
-  await sg.click('#section-tools [data-action="undo"]');
-  check(await offers() === all, 'Undo should bring the suggestion back');
-  await sg.click(`#slot-${revenue} [data-action="suggested"]`);
-  await sg.click(`#slot-${revenue} [data-action="clear"]`);
-  check(await offers() === all, 'clearing the slot should bring the suggestion back');
-  // it is first in the list to choose from until something is searched for
-  await sg.click(`#slot-${revenue} [data-action="picker-open"]`);
-  const pinned = () => sg.evaluate(() => { const x = document.querySelector('#pick-results .pick-section'); return x.querySelector('h3').textContent + '/' + x.querySelector('.pick').dataset.code; });
-  check(await pinned() === 'Suggested in the recommended pathway/LAWS 4008' && (await sg.$$('#pick-results .pick[data-code="LAWS 4008"]')).length === 1, `the suggestion should head the list once, got ${await pinned()}`);
-  await sg.fill('#pick-q', 'law');
-  check(!/Suggested in/.test(await sg.textContent('#pick-results')), 'a search should show its own results only');
+  const slotFor = kind => sg.evaluate(k => WSLSA.context().slots.find(s => s.pending && (s.orig || s).kind === k).id, kind);
+  const listed = () => sg.evaluate(() => { const b = document.getElementById('pick-results'); return { heads: Array.from(b.querySelectorAll('.pick-section h3 span:first-child')).map(x => x.textContent), codes: Array.from(b.querySelectorAll('.pick')).map(x => x.dataset.code), areas: !!document.querySelector('.modal .area-chips'), text: b.textContent }; });
+  const inOrder = await sg.evaluate(() => { const d = WSLSA.context().deg; return d.byComp[d.llbComponent].filter(e => !/^(—|TBC)$/.test(e.autumn)).map(e => e.code).join(','); });
+  await sg.click(`#slot-${await slotFor('llb')} [data-action="picker-open"]`);
+  let win = await listed();
+  check(win.heads[0] === 'Offered in Autumn 2027' && win.codes.filter(c => inOrder.includes(c)).join(',') === inOrder && win.areas && !/suggest/i.test(win.text), `an LLB Alternate slot should list every one that runs, in the order of the catalogue, got ${JSON.stringify(win.heads)}`);
+  await sg.keyboard.press('Escape');
+  const electiveWindow = async where => {
+    await sg.click(`#slot-${await slotFor('elective')} [data-action="picker-open"]`);
+    win = await listed();
+    check(!win.codes.length && !win.areas && !/LLB Alternate/.test(win.text) && /Any WSU subject/.test(win.heads[0]), `${where}, an elective should put no LLB Alternate forward, got ${JSON.stringify(win.heads)} ${win.codes.slice(0, 3)}`);
+    await sg.fill('#pick-q', 'revenue law');
+    win = await listed();
+    check(win.codes[0] === 'LAWS 4008', `${where}, a search for an elective should still find an LLB Alternate, got ${win.codes.slice(0, 3)}`);
+    await sg.fill('#pick-q', 'psychology');
+    win = await listed();
+    check(win.codes.length > 5 && !/LLB Alternate/.test(win.text), `${where}, a search that finds no LLB Alternate should not mention them`);
+  };
+  await electiveWindow('on a pathway');
   await sg.fill('#pick-q', '');
-  // a subject already in the plan is not suggested again
-  await sg.click('#pick-results .pick[data-code="LAWS 4003"]');
-  check(await offers() === '3S LAWS 3067, 4S LAWS 2005 (Autumn only so far), 4S LAWS 3071 (Autumn only so far)', `a subject chosen for another slot should not be suggested twice, got ${await offers()}`);
-  // filling the open choices takes what is suggested where it runs, and leaves the electives to the student
+  check(/to search [\d,]+ WSU subjects at undergraduate levels/.test((await listed()).text), 'an elective should invite a search of every WSU subject');
+  await sg.keyboard.press('Escape');
+  await sg.selectOption('#sel-campus', 'CA');
+  await sg.click(`#slot-${await slotFor('elective')} [data-action="picker-open"]`);
+  await sg.fill('#pick-q', 'laws 3071');
+  win = await listed();
+  check(!win.codes.length && /1 matching subject hidden by the campus filter/.test(win.text), `a match at another campus should be mentioned, got ${JSON.stringify(win.text.slice(0, 200))}`);
+  await sg.click('.modal [data-action="pick-campus"]');
+  check((await listed()).codes[0] === 'LAWS 3071', 'and turning the filter off should show it');
+  await sg.keyboard.press('Escape');
+  await sg.selectOption('#sel-campus', '');
+  await sg.click(`#slot-${await slotFor('elective')} [data-action="picker-open"]`);
+  await sg.fill('#pick-q', 'revenue law');
+  await sg.click('#pick-results .pick[data-code="LAWS 4008"]');
+  check(await sg.evaluate(() => WSLSA.context().slots.filter(s => s.kind === 'elective' && s.code === 'LAWS 4008').length) === 1, 'an LLB Alternate found by searching should still count as an elective');
   await sg.click('#section-tools [data-action="undo"]');
-  await sg.click('[data-action="suggest"]');
-  const filled = await sg.evaluate(() => { const c = WSLSA.context(); return { llb: c.slots.filter(s => s.kind === 'llb').map(s => s.year + s.session[0] + ' ' + s.code), open: c.slots.filter(s => s.kind === 'elective' && s.pending).length, none: c.risks.notOffered.length }; });
-  check(filled.llb.slice(0, 3).join(', ') === '3A LAWS 4008, 3S LAWS 3067, 4A LAWS 4003' && filled.llb.every(x => /LAWS \d{4}$/.test(x)) && filled.open === 8 && filled.none === 0 && /8 choices are yours to make/.test(await sg.textContent('#toast')), `filling the open choices should follow the suggestions and leave the eight electives open, got ${JSON.stringify(filled)}`);
-  await sg.click('#section-tools [data-action="undo"]');
-  // an edited copy keeps them, the PDF prints them, and the pre-2027 structure has none
+  // an edited copy, the PDF and the outlines on the shelf name none either
   await sg.selectOption(`#slot-${await sg.evaluate(() => WSLSA.context().slots.find(s => s.code === 'LAWS 4015').id)} .move-sel`, '4|Spring');
-  check(await sg.evaluate(() => WSLSA.context().edit) === '2848|BASE' && await offers() === all, `an edited copy should carry the suggestions too, got ${await offers()}`);
-  await sg.click('#grid .subj-suggest [data-action="suggested"]');
-  check(await sg.evaluate(() => WSLSA.custom().slots.filter(x => x.code === 'LAWS 4008').length) === 1, 'one press should take a suggestion in an edited copy as well');
-  await sg.click('[data-action="reset-sequence"]');
+  check(await sg.evaluate(() => WSLSA.context().edit === '2848|BASE' && WSLSA.context().slots.filter(s => s.pending && s.orig.kind === 'llb').every(s => !/LAWS \d{4}|suggest/i.test(document.getElementById('slot-' + s.id).outerHTML))) && !(await sg.$('#section-tools [data-action="suggest"]')), 'an edited copy should leave its LLB Alternates to the student as well');
+  await electiveWindow('in an edited copy');
+  await sg.keyboard.press('Escape');
+  await sg.$eval(`#slot-${await slotFor('llb')} [data-action="cremove"]`, b => b.click());
+  check(await sg.$$eval('#dmap .ghost', g => g.map(x => x.title).join('|')) === 'Still to choose: LLB Alternate', `the outline of an LLB Alternate still to place should name no subject, got ${await sg.$$eval('#dmap .ghost', g => g.map(x => x.title).join('|'))}`);
   const printed = await sg.evaluate(() => { WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }); return document.getElementById('print-root').textContent; });
-  check(/suggested: LAWS 3067 Self-Managed Superannuation and Trusts/.test(printed), 'the PDF should name the suggestion beside an open choice');
-  await sg.selectOption('#sel-cohort', 'pre2027');
-  check(await offers() === '' && await sg.evaluate(() => WSLSA.context().slots.filter(s => s.kind === 'llb').length) === 8, 'the pre-2027 structure has eight LLB Alternates of its own, so nothing is suggested');
-  check(sg.errors.length === 0, 'suggestions console errors: ' + sg.errors.join('; '));
+  check(/LLB Alternate subject: to choose/.test(printed) && !/suggested:/i.test(printed), 'the PDF should name no subject beside an open LLB Alternate');
+  check(sg.errors.length === 0, 'choosing LLB Alternates console errors: ' + sg.errors.join('; '));
   await sg.close();
   }
   // ---------------------------------------------------------------- planning tools: tick sync, hover intent, areas, load, defer, compare, calendar
@@ -3800,7 +3841,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const toolsBtn = '[aria-controls="plan-tools-menu"]';
   await calm.clickRaw(toolsBtn);
   const toolItems = await calm.$$eval('#plan-tools-menu .pop-item', b => b.map(x => x.textContent.trim()));
-  check(['Auto-fill open slots', 'Pin snapshot', 'Simulate a degree transfer', 'Customise this pathway', 'Build my own', 'Reset plan'].every(t => toolItems.indexOf(t) >= 0), `Plan Tools should hold the rest, got ${toolItems.join(', ')}`);
+  check(['Pin snapshot', 'Simulate a degree transfer', 'Customise this pathway', 'Build my own', 'Reset plan'].every(t => toolItems.indexOf(t) >= 0) && toolItems.indexOf('Auto-fill open slots') < 0, `Plan Tools should hold the rest, without Auto-fill where every open slot is the student's own to choose, got ${toolItems.join(', ')}`);
   check(await calm.$eval('#plan-tools-menu', m => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }), 'Plan Tools should fit on screen');
   await calm.keyboard.press('Escape');
   check((await smallTargets(calm)).length === 0, 'the first screen should have targets of at least 24 px: ' + (await smallTargets(calm)).join('; '));

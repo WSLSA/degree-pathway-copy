@@ -73,7 +73,7 @@ def payload(d):
         pathways[key] = [[s["year"], s["session"][0], s["slot"], s["code"], s["title"], s["type"], s["offered"],
                           s["cp"], s["notes"], s["kind"], s.get("pool"),
                           [[o["code"], o["title"], o["tbcFlag"]] for o in s["options"]] if s.get("options") else None,
-                          s["home"], s.get("suggest")]
+                          s["home"]]
                          for s in slots]
     meta = {k: d["meta"][k] for k in ("explorerIntro", "legend", "campuses", "extractedOn", "counts")}
     meta["explorerIntro"] = reworded(meta["explorerIntro"])

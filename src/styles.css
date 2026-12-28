@@ -556,12 +556,6 @@ body.has-campus .pill.online { color: var(--ok); }
 .inline-opt[aria-pressed="true"] { border-color: var(--fill-slot); background: var(--amber-tint); }
 .inline-opt[aria-pressed="true"] .io-code::before { content: "✓ "; }
 .inline-opt[disabled] { opacity: .5; cursor: not-allowed; }
-/* the LLB Alternate the recommended pathway suggests, on one line under its open slot where there is room */
-.subj-suggest { grid-column: 3 / -1; margin-top: 7px; }
-.subj-suggest .inline-opt { display: inline-flex; flex-wrap: wrap; align-content: center; gap: 0 7px; max-width: 100%; min-height: 30px; padding: 4px 8px; border-width: 1px; }
-.subj-suggest .io-title { font-size: 13.5px; }
-.io-lead, .io-note { color: var(--muted); font-size: 13px; }
-.io-note { color: var(--amber-ink); }
 mark { padding: 0 1px; background: var(--mark-bg); color: var(--mark-ink); }
 
 /* views, filter, requirement and prerequisite chain: the rest of the plan steps back */
@@ -1144,7 +1138,7 @@ html.vt-cards .mover { view-transition-name: wslsa-mover; }
   .subj .code-pill { grid-column: 2; }
   .subj .subj-side { grid-column: 3; grid-row: 1; }
   .subj .subj-more { grid-column: 4; grid-row: 1; }
-  .subj .subj-main, .subj .subj-suggest { grid-column: 2 / -1; }
+  .subj .subj-main { grid-column: 2 / -1; }
   .subj .pills { max-width: 190px; }
 }
 @media (max-width: 860px) {

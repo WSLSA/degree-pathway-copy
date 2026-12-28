@@ -18,6 +18,7 @@ DATA = ROOT / "data"
 SESSION = {"A": "Autumn", "S": "Spring"}
 DASH = "—"
 TBC_NOTE = "Session not yet published (TBC)"
+ALTERNATE = "LLB Alternate"  # in a layout, a slot whose subject is left to the student
 
 
 def place(row):
@@ -57,7 +58,7 @@ def arrange_rows(key, rows, catalogue, plan):
     moves = dict((rule_for(plan["moves"], key) or {"to": {}})["to"])
     core = {r["code"]: r for r in rows if r["kind"] == "fixed" and r["type"] == "Law"}
     slots = [r for r in rows if r["kind"] == "llb"]
-    alternates = [(s, i) for s in layout for i, x in enumerate(layout[s]) if isinstance(x, dict)]
+    alternates = [(s, i) for s in layout for i, x in enumerate(layout[s]) if x == ALTERNATE]
     if len(alternates) != len(slots):
         raise SystemExit(f"{key}: {len(slots)} LLB Alternate slots, but its layout has {len(alternates)}")
     # an LLB Alternate slot keeps its session type where it can, so that a subject already chosen for it still runs there
@@ -71,8 +72,8 @@ def arrange_rows(key, rows, catalogue, plan):
     sessions = {}
     for s, names in layout.items():
         for i, name in enumerate(names):
-            if isinstance(name, dict):
-                sessions.setdefault(s, []).append(dict(filled[(s, i)], suggest=name["alternate"]))
+            if name == ALTERNATE:
+                sessions.setdefault(s, []).append(filled[(s, i)])
             elif name in core:
                 sessions.setdefault(s, []).append(core.pop(name))
             else:
@@ -107,8 +108,7 @@ def arrange_rows(key, rows, catalogue, plan):
 
 
 def arrange(d):
-    """The data with every pathway in its recommended order. Each row keeps its place in the workbook as `home`, and an
-    LLB Alternate slot has the subject suggested for it as `suggest`."""
+    """The data with every pathway in its recommended order. Each row keeps its place in the workbook as `home`."""
     plan = json.loads((DATA / "recommended-2027.json").read_text(encoding="utf-8"))
     known = plan["sessions"]["subjects"]
     degrees = []
@@ -163,7 +163,7 @@ def main():
         print(f"\n{key} {o['majorName'] or ''}" + (f" (Pathway {o['groupLetter']})" if o["groupLetter"] else ""))
         for s in dict.fromkeys(place(r)[:2] for r in rows):
             print(f"  {s}  " + ", ".join(
-                (r["code"] if re.match(r"[A-Z]{4} \d", r["code"]) else r["title"].replace(" (see list)", "")) + (f" [{r['suggest']}]" if r.get("suggest") else "")
+                r["code"] if re.match(r"[A-Z]{4} \d", r["code"]) else r["title"].replace(" (see list)", "")
                 for r in rows if place(r)[:2] == s))
 
 

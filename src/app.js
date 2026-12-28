@@ -119,7 +119,7 @@
         options: r[11] ? r[11].map(function (o) { return { code: o[0], title: o[1], tbcFlag: o[2] }; }) : null,
         // a row keeps the id of its first place, wherever the recommended order now has it, so that choices, ticks and links
         // stay with their subject
-        id: r[12], suggest: r[13] || '',
+        id: r[12],
       };
     });
   });
@@ -2518,24 +2518,6 @@
     if (s.kind === 'elective') return ownChoice(s.raw) ? 'Select ' + s.raw.type + ' Subject' : 'Select Elective';
     return 'Select Subject';
   }
-  // The LLB Alternate the recommended pathway suggests for a slot, for as long as the plan does not have it. The pre-2027
-  // structure has eight LLB Alternates of its own, so nothing is suggested there.
-  function suggestionOf(ctx, s) {
-    const row = ctx.custom ? s.orig : s.raw;
-    const code = row && row.kind === 'llb' && ctxCohort(ctx) !== 'pre2027' ? row.suggest : '';
-    return code && !ctx.used[code] ? ctx.deg.byCode[code] || null : null;
-  }
-  // what to know before planning on a suggested subject in a session it is not published for
-  function onlyElsewhere(code, session) { return code + ' is published for ' + (session === 'Autumn' ? 'Spring' : 'Autumn') + ' only so far, so check the Handbook before you plan on it here.'; }
-  function suggestHTML(s, ctx) {
-    const e = s.pending ? suggestionOf(ctx, s) : null;
-    if (!e) return '';
-    const off = offerFor(ctx.deg, e.code, s.session);
-    const away = !!off && off.none;
-    const tip = 'Put the subject the recommended pathway suggests in this slot. ' + (away ? onlyElsewhere(e.code, s.session) : off && off.codes.length ? 'Offered ' + s.session + ': ' + off.codes.join(' ') : 'Check its sessions in the Handbook.');
-    return '<div class="subj-suggest"><button type="button" class="inline-opt" data-action="suggested" data-slot="' + s.id + '" title="' + esc(tip) + '"><span class="io-lead">Suggested</span>' +
-      '<span class="io-code" translate="no">' + esc(e.code) + '</span><span class="io-title">' + esc(e.title) + '</span>' + (away ? '<span class="io-note">' + (s.session === 'Autumn' ? 'Spring' : 'Autumn') + ' only so far</span>' : '') + '</button></div>';
-  }
   // The pools a subject can count towards in a plan, when its degree lists it in more than one (LAWS 3067 in 2785 is both
   // an Alternate Accounting subject and an LLB Alternate): the pathway rows of each kind of choice that lists it.
   function poolName(row) { return row.kind === 'llb' ? 'LLB Alternate' : cleanPoolTitle(row.title).replace(/ Subjects?$/i, '').replace(/^Alternate (.+)$/, '$1 Alternate'); }
@@ -2695,7 +2677,7 @@
       '<span class="code-pill"' + noTr(s) + '>' + esc(codeTxt) + '</span>' +
       '<div class="subj-main"><div class="subj-title">' + esc(s.title) + '</div><div class="subj-meta">' + slotMeta(s, ctx) + '</div>' + body + '</div>' +
       '<div class="subj-side">' + (choose || '<span class="pills">' + slotOffer(s, ctx) + '</span>') + '</div>' +
-      (tools ? '<button type="button" class="subj-more" data-action="card-tools" data-slot="' + s.id + '" aria-expanded="' + open + '" aria-controls="tools-' + s.id + '" aria-label="' + (open ? 'Close the tools for ' : 'Edit ') + esc(name) + '" title="Change, move or remove"><span aria-hidden="true"></span></button>' : '') + suggestHTML(s, ctx) +
+      (tools ? '<button type="button" class="subj-more" data-action="card-tools" data-slot="' + s.id + '" aria-expanded="' + open + '" aria-controls="tools-' + s.id + '" aria-label="' + (open ? 'Close the tools for ' : 'Edit ') + esc(name) + '" title="Change, move or remove"><span aria-hidden="true"></span></button>' : '') +
       '<div class="subj-edit" id="tools-' + s.id + '" role="group" aria-label="Tools for ' + esc(name) + '">' + tools + '</div></div>';
   }
 
@@ -2860,7 +2842,7 @@
     const many = years.length > 6;
     // what the guide suggests stands on the shelf too, as a faint outline
     const ghosts = {};
-    if (ctx.custom && ctx.guide) ctx.guide.items.forEach(function (r) { const k = r.y + r.s; ghosts[k] = (ghosts[k] || '') + '<b class="bk ghost" style="--cp:' + r.cp / 10 + ';--lv:2" title="' + esc('Suggested: ' + (r.code ? r.code + ' ' : '') + r.label) + '"><span>' + esc(r.code || '') + '</span></b>'; });
+    if (ctx.custom && ctx.guide) ctx.guide.items.forEach(function (r) { const k = r.y + r.s; ghosts[k] = (ghosts[k] || '') + '<b class="bk ghost" style="--cp:' + r.cp / 10 + ';--lv:2" title="' + esc((r.code ? 'Suggested: ' + r.code + ' ' : 'Still to choose: ') + r.label) + '"><span>' + esc(r.code || '') + '</span></b>'; });
     setHTML(box, '<ol class="dm-list' + (many ? ' dm-many' : '') + '">' + years.map(function (y) {
       const all = y.Autumn.concat(y.Spring, y.Summer);
       const finished = all.length && doneOf(all) === all.length;
@@ -4055,21 +4037,22 @@
     return '<span class="commute-pill" title="These subjects cannot all be taken in one place or online this session, based on 2027 offerings.">' + c.pick.length + ' Campuses: ' + c.pick.join(' + ') + '</span>';
   }
 
-  // ======================================================================== auto-suggest open slots
+  // ======================================================================== auto-fill open slots
   // A quick baseline, one click to undo: each open choice gets a subject from its own list that runs in
   // that session, at the student's campus or online, with its known prerequisites earlier in the plan and
-  // without adding a campus trip to the session. The subject the recommended pathway suggests for a slot comes first.
-  // Anything without such a subject stays open, and so does an elective, which is the student's to choose.
+  // without adding a campus trip to the session. Anything without such a subject stays open. An LLB Alternate and an
+  // elective are the student's own to choose, so neither is ever filled, and a subject on the LLB Alternate list is
+  // passed over where another choice lists it too (LAWS 3067 in 2785).
   function openChoices(ctx) {
     return ctx.slots.filter(function (s) { return s.pending && s.session !== 'Summer'; })
       .map(function (s) { return choiceList(ctx, s); })
-      .filter(function (c) { return c.rank != null && !c.any && Object.keys(c.codes).length; })
+      .filter(function (c) { return c.rank != null && !c.own && Object.keys(c.codes).length; })
       .sort(function (a, b) { return a.rank - b.rank || a.at - b.at || a.s.raw.slot - b.s.raw.slot; });
   }
-  function yoursToChoose(ctx) { return ctx.slots.filter(function (s) { return s.pending && choiceList(ctx, s).any; }).length; }
+  function yoursToChoose(ctx) { return ctx.slots.filter(function (s) { return s.pending && choiceList(ctx, s).own; }).length; }
+  // in the menu only while the plan has a choice it can fill, which some degrees never do
   function suggestItem(ctx) {
-    const any = openChoices(ctx).length;
-    return '<button type="button" class="tbtn pop-item" data-action="suggest"' + (any ? '' : ' disabled') + ' title="' + (any ? 'Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') : yoursToChoose(ctx) ? 'What is still open is yours to choose' : 'No open slots to fill') + '">Auto-fill open slots</button>';
+    return !openChoices(ctx).length ? '' : '<button type="button" class="tbtn pop-item" data-action="suggest" title="Fill open choices with subjects that run in that session' + (state.campus ? ' at ' + esc(META.campuses[state.campus]) + ' or online' : ', online first') + ', with LLB Alternates and electives left for you to choose">Auto-fill open slots</button>';
   }
   function prereqsMet(code, idx, ctx, placed) {
     const rule = ruleOf(code);
@@ -4101,14 +4084,14 @@
     const planned = Object.assign({}, placed);
     let count = 0;
     const open = openChoices(ctx);
-    const asked = {};
-    open.forEach(function (c) { const e = suggestionOf(ctx, c.s); if (e) asked[e.code] = c.s.id; });
+    const alternates = {};
+    (ctx.deg.byComp[ctx.deg.llbComponent] || []).forEach(function (e) { alternates[e.code] = 1; });
     open.forEach(function (c) {
       const s = c.s;
       const k = orderIdx(s.year, s.session);
       let best = null;
       Object.keys(c.codes).forEach(function (code) {
-        if (planned[code] != null) return;
+        if (planned[code] != null || alternates[code]) return;
         const off = offerFor(ctx.deg, code, s.session);
         if (!off || off.none || off.tbc) return;
         const here = !!state.campus && off.codes.indexOf(state.campus) >= 0;
@@ -4119,7 +4102,7 @@
           const cover = fewestCampuses(needs[k].concat([off.codes]));
           if (cover && cover.areas > 1 && (!fewestCampuses(needs[k]) || cover.areas > fewestCampuses(needs[k]).areas)) return;
         }
-        const score = (state.campus ? (here ? 0 : 1000) : (online ? 0 : 1000)) + (off.y2026 ? 100 : 0) + (+code.charAt(5) || 9) + (!asked[code] ? 0 : asked[code] === s.id ? -5000 : 500);
+        const score = (state.campus ? (here ? 0 : 1000) : (online ? 0 : 1000)) + (off.y2026 ? 100 : 0) + (+code.charAt(5) || 9);
         if (!best || score < best.score || (score === best.score && code < best.code)) best = { code: code, score: score, off: off };
       });
       if (!best) return;
@@ -4132,11 +4115,11 @@
       count++;
     });
     if (!count) { toast('No subject fits the open slots with these settings. Try another campus or choose by hand.'); return; }
-    noteChange('auto-suggested ' + plural(count, 'subject'));
+    noteChange('filled ' + plural(count, 'open choice'));
     renderMoving();
     const left = open.length - count;
     const yours = yoursToChoose(ctx);
-    toast('Suggested ' + plural(count, 'subject') + (left ? ', ' + left + ' left open' : '') + '.' + (yours ? ' The other ' + plural(yours, 'choice is', 'choices are') + ' yours to make.' : '') + ' A starting point only, so check them in the Handbook.', { action: 'undo', label: 'Undo' });
+    toast('Filled ' + plural(count, 'open choice') + (left ? ', ' + left + ' left open' : '') + '.' + (yours ? ' The other ' + plural(yours, 'choice is', 'choices are') + ' yours to make.' : '') + ' A starting point only, so check them in the Handbook.', { action: 'undo', label: 'Undo' });
   }
 
   // ======================================================================== drag between sessions
@@ -6370,13 +6353,13 @@
     const ctx = lastCtx;
     const s = ctx.byId[ui.picker.slotId];
     const p = ui.picker;
-    const levels = s.kind === 'llb' || s.kind === 'elective' ? ['Level 2', 'Level 3', 'Level 4'] : [];
+    const levels = s.kind === 'elective' ? ['Level 1', 'Level 2', 'Level 3', 'Level 4'] : s.kind === 'llb' ? ['Level 2', 'Level 3', 'Level 4'] : [];
     let tools = '<div class="tool-row"><input class="input" id="pick-q" type="search" placeholder="' + (s.kind === 'elective' && EXTRA.length ? hintFor('Search any WSU subject by code or title', 'Search all WSU subjects') : 'Search code or title') + '" value="' + esc(p.q) + '" style="flex:1;min-width:200px" aria-label="Search subjects"></div><div class="tool-row chip-line">';
     if (state.campus) tools += '<button type="button" class="chip" data-action="pick-campus" aria-pressed="' + p.campusOnly + '">' + esc(META.campuses[state.campus]) + ' or online only</button>';
     levels.forEach(function (l) { tools += '<button type="button" class="chip" data-action="pick-level" data-level="' + l + '" aria-pressed="' + (p.level === l) + '">' + l + '</button>'; });
     if (s.kind === 'elective' && EXTRA.length) tools += '<button type="button" class="chip" data-action="pick-ug" aria-pressed="' + p.ugOnly + '" title="Hide level 0 and level 5 to 9 subjects from the WSU subject list">Undergraduate levels 1–4</button>';
     tools += '<button type="button" class="chip" data-action="pick-off" aria-pressed="' + p.showOff + '">Show subjects not offered in ' + s.session + '</button></div>';
-    const areas = s.kind === 'llb' || s.kind === 'elective';
+    const areas = s.kind === 'llb';
     if (areas) tools += areaTools('pick-area', p.area);
 
     const custom = s.kind === 'elective'
@@ -6402,7 +6385,9 @@
     const q = normQ(p.q);
     const groups = { offered: [], tbc: [], off: [] };
     let hiddenByCampus = 0;
-    rankByQuery(poolEntries(ctx, s.raw), q).forEach(function (e) {
+    // the LLB Alternates that could count as an elective are found by searching, and none is put forward before that
+    const entries = s.kind === 'elective' && q.length < 2 ? [] : poolEntries(ctx, s.raw);
+    rankByQuery(entries, q).forEach(function (e) {
       if (p.level && e.level !== p.level) return;
       if (!inArea(e.code, p.area)) return;
       const off = offerFor(ctx.deg, e.code, s.session);
@@ -6416,7 +6401,7 @@
     // elective slots also search the WSU subject list
     const listOn = s.kind === 'elective' && EXTRA.length > 0;
     const shownCodes = {};
-    if (listOn) poolEntries(ctx, s.raw).forEach(function (e) { shownCodes[e.code] = 1; });
+    if (listOn) entries.forEach(function (e) { shownCodes[e.code] = 1; });
     const listPool = listOn ? ANY_SUBJECTS.filter(function (e) { return !shownCodes[e.code] && (!p.ugOnly || (e.lv >= 1 && e.lv <= 4)) && (!p.level || e.level === p.level) && inArea(e.code, p.area); }) : [];
     const listHits = listOn && q.length >= 2 ? rankByQuery(listPool, q) : [];
     // the single most relevant subject across every list is pinned to the top
@@ -6455,11 +6440,8 @@
         '<span class="p-side">' + (off ? '<span class="pills">' + pillsFor(off) + '</span>' : '<span class="muted small">Check Handbook</span>') + st.html + '</span>' +
         '<span class="p-meta"><span>' + esc(e.level) + '</span><span>' + (e.handbook ? '2027 Handbook data' : 'WSU subject list') + '</span>' + (off && off.none ? '<span>Not offered in ' + s.session + '</span>' : '') + '</span></button>';
     }
-    // the subject the recommended pathway suggests for this slot is pinned to the top until something is searched for
-    const want = q || p.level || p.area ? null : suggestionOf(ctx, s);
-    const pin = want ? groups.offered.concat(groups.tbc, groups.off).find(function (i) { return i.e.code === want.code; }) : null;
-    const notBest = function (i) { const c = (i.e || i).code; return c !== bestCode && (!pin || c !== pin.e.code); };
-    let html = pin ? pickPin(row(pin, false, 'Suggested'), pin, s.session) : '';
+    const notBest = function (i) { return (i.e || i).code !== bestCode; };
+    let html = '';
     if (best) {
       const badge = best.score >= 950 ? 'Exact match' : 'Best match';
       const otherSession = s.session === 'Autumn' ? 'Spring' : 'Autumn';
@@ -6469,14 +6451,13 @@
     const offered = groups.offered.filter(notBest);
     const tbc = groups.tbc.filter(notBest);
     const offeredHead = (s.kind === 'elective' ? 'LLB Alternates offered in ' : 'Offered in ') + s.session + ' 2027';
-    // an elective is any WSU subject first, then the LLB Alternates that can count as one too
+    // an elective is any WSU subject first, then any LLB Alternate the search has found
     if (listOn) html += (ownChoice(s.raw) ? '' : '<p class="pick-hint">' + esc(openTip(s.raw)) + '.</p>') + extraPickSection(p, q, listPool, listHits.filter(notBest), listRow, best && best.src === 'list');
-    const listed = !ownChoice(s.raw);
-    if (listed && (offered.length || !q || s.kind !== 'elective')) {
+    if (offered.length || s.kind !== 'elective') {
       html += '<div class="pick-section"><h3><span>' + offeredHead + '</span><span>' + offered.length + (hiddenByCampus ? ' · ' + hiddenByCampus + ' hidden by campus filter' : '') + '</span></h3><div class="pick-list">' +
         (offered.length ? offered.map(function (i) { return row(i); }).join('') : '<div class="pick-empty">' + (best && best.src === 'pool' ? 'No other matches' : 'No matching subjects') + ' offered in ' + s.session + '.' + CLEAR_PICK + '</div>') + '</div></div>';
-    } else if (listed) {
-      html += '<p class="pick-hint">No ' + (best && best.src === 'pool' ? 'other ' : '') + 'LLB Alternates offered in ' + s.session + ' match “' + esc(p.q.trim()) + '”.</p>';
+    } else if (hiddenByCampus) {
+      html += '<p class="pick-hint">' + plural(hiddenByCampus, 'matching subject') + ' hidden by the campus filter.</p>';
     }
     if (tbc.length) html += '<div class="pick-section"><h3><span>Session TBC (not yet published for 2027)</span><span>' + tbc.length + '</span></h3><div class="pick-list">' + tbc.map(function (i) { return row(i); }).join('') + '</div></div>';
     groups.off = groups.off.filter(notBest);
@@ -6484,15 +6465,11 @@
     else if (groups.off.length) html += '<p class="small muted" style="margin:10px 8px">' + plural(groups.off.length, 'matching subject') + ' in this list ' + (groups.off.length === 1 ? 'runs' : 'run') + ' only in ' + (s.session === 'Autumn' ? 'Spring' : 'Autumn') + '.</p>';
     $('#pick-results').innerHTML = html;
   }
-  function pickPin(row, item, session) {
-    return '<div class="pick-section pick-best"><h3><span>Suggested in the recommended pathway</span></h3><div class="pick-list">' + row + '</div>' +
-      (item.off && item.off.none ? '<p class="pick-hint">' + esc(onlyElsewhere(item.e.code, session)) + '</p>' : '') + '</div>';
-  }
   // Elective slots can also take any subject from the WSU subject list.
   function extraPickSection(p, q, pool, hits, listRow, bestFromList) {
     const head = '<div class="pick-section"><h3><span>Any WSU subject · subject list and 2027 Handbook</span><span>';
     if (q.length < 2) {
-      return head + pool.length.toLocaleString('en-AU') + ' subjects</span></h3><p class="pick-hint">Type a subject code (for example ACCT2004) or words from its name above to search ' + pool.length.toLocaleString('en-AU') + ' more WSU subjects' + (p.ugOnly ? ' at undergraduate levels 1–4' : '') + '. The list gives codes and titles only, so check sessions and prerequisites in the 2027 Handbook.</p></div>';
+      return head + pool.length.toLocaleString('en-AU') + ' subjects</span></h3><p class="pick-hint">Type a subject code (for example ACCT2004) or words from its name above to search ' + pool.length.toLocaleString('en-AU') + ' WSU subjects' + (p.ugOnly ? ' at undergraduate levels 1–4' : '') + '. The list gives codes and titles only, so check sessions and prerequisites in the 2027 Handbook.</p></div>';
     }
     return head + hits.length.toLocaleString('en-AU') + (hits.length === 1 ? ' match' : ' matches') + '</span></h3><div class="pick-list">' +
       (hits.length ? hits.slice(0, PICK_LIMIT).map(function (e) { return listRow(e); }).join('') : '<div class="pick-empty">No ' + (bestFromList ? 'other ' : '') + 'subjects in the WSU subject list match “' + esc(p.q.trim()) + '”' + (p.ugOnly ? ' at levels 1–4. Turn off “Undergraduate levels 1–4” to search every level' : '') + '.' + CLEAR_PICK + '</div>') + '</div>' +
@@ -6513,7 +6490,7 @@
     flashSlot(s.id);
   }
 
-  // ---- custom plan picker: any WSU subject, with the template's own options suggested first
+  // ---- custom plan picker: any WSU subject, with the template's own options for the slot listed first
   function suggestionsFor(ctx, s) {
     const o = s.orig;
     const t = ctx.tdeg;
@@ -6562,7 +6539,7 @@
     tools += '<button type="button" class="chip" data-action="pick-ug" aria-pressed="' + p.ugOnly + '" title="Hide level 0 and level 5 to 9 subjects">Undergraduate levels 1–4</button>';
     if (!summer) tools += '<button type="button" class="chip" data-action="pick-off" aria-pressed="' + p.showOff + '">Show subjects not offered in ' + s.session + '</button>';
     tools += '</div>';
-    const areas = s.orig && (s.orig.kind === 'llb' || s.orig.kind === 'elective');
+    const areas = !!s.orig && s.orig.kind === 'llb';
     if (areas) tools += areaTools('pick-area', p.area);
     const pt = state.load === 'PT';
     const now = shownYear(ctx, s);
@@ -6622,7 +6599,8 @@
       if (i.off && p.campusOnly && state.campus && !i.off.tbc && !i.off.none && i.off.codes.indexOf(state.campus) < 0 && i.off.codes.indexOf('ON') < 0) { hiddenCampus++; return false; }
       return true;
     };
-    const sugg = suggestionsFor(ctx, s);
+    // as on a pathway, an elective puts no LLB Alternate forward before something is searched for
+    const sugg = s.orig && s.orig.kind === 'elective' && q.length < 2 ? [] : suggestionsFor(ctx, s);
     const suggCodes = {};
     sugg.forEach(function (e) { suggCodes[e.code] = 1; });
     const suggItems = rankByQuery(sugg.filter(function (e) { return (!p.level || e.level === p.level) && inArea(e.code, p.area); }), q)
@@ -6656,11 +6634,8 @@
         (g && g.cp !== 10 ? '<span>' + g.cp + ' CP</span>' : '') + otherVals +
         (i.off && i.off.none ? '<span>Not offered in ' + s.session + '</span>' : '') + '</span></button>';
     }
-    const want = q || p.level || p.area || summer ? null : suggestionOf(ctx, s);
-    const pinOff = want ? offOf(want) : null;
-    const pin = pinOff && (pinOff.none || pinOff.tbc || !p.campusOnly || !state.campus || pinOff.codes.indexOf(state.campus) >= 0 || pinOff.codes.indexOf('ON') >= 0) ? { e: want, off: pinOff } : null;
-    const notBest = function (i) { return i.e.code !== bestCode && (!pin || i.e.code !== pin.e.code); };
-    let html = pin ? pickPin(crow(pin, 'Suggested'), pin, s.session) : '';
+    const notBest = function (i) { return i.e.code !== bestCode; };
+    let html = '';
     if (summer) {
       html += '<p class="pick-hint summer-hint">Only Autumn and Spring sessions are listed here. Before you plan on a Summer subject, check in the Handbook that it runs in Summer and where.</p>';
       // taking a later subject over Summer: moving it here keeps the plan's credit points the same
@@ -7616,7 +7591,7 @@
           return;
         }
         // a list to choose from becomes open slots tied to the pathway choice that shares most of the list,
-        // so the picker suggests the right subjects; they can go in either session
+        // so the picker lists the right subjects; they can go in either session
         const fits = open.map(function (c) { return { c: c, n: r.codes.filter(function (code) { return c.codes[code]; }).length }; })
           .filter(function (x) { return x.n; }).sort(function (a, b) { return b.n - a.n || a.c.at - b.c.at; });
         for (let n = 0; n < r.count; n++) {
@@ -7877,8 +7852,9 @@
     const entries = ctx.custom ? (s.orig ? suggestionsFor(ctx, s) : []) : listed ? ctx.deg.byComp[listed] : s.kind === 'inline' ? s.raw.options : s.kind === 'llb' || s.kind === 'pool' || s.kind === 'elective' ? poolEntries(ctx, s.raw) : [];
     const codes = {};
     entries.forEach(function (e) { codes[e.code] = e; });
-    // the most specific choice first: a named option, then a pool, then LLB Alternates and electives
-    return { s: s, codes: codes, any: k === 'elective', rank: { fixed: 0, core: 0, option: 0, inline: 0, pool: 1, llb: 2, elective: 3 }[k], at: orderIdx(s.year, s.session) };
+    // the most specific choice first: a named option, then a pool, then LLB Alternates and electives, and those last two
+    // are the student's own to make, so nothing is ever put forward for them
+    return { s: s, codes: codes, any: k === 'elective', own: k === 'llb' || k === 'elective', rank: { fixed: 0, core: 0, option: 0, inline: 0, pool: 1, llb: 2, elective: 3 }[k], at: orderIdx(s.year, s.session) };
   }
   // whether a subject can count for a choice: one on its list or, for an elective or a major the student chooses, any
   // subject outside law
@@ -8071,8 +8047,7 @@
     if (!list.length) html += '<tr><td class="pd-empty" colspan="' + (ticks ? 5 : 4) + '">No subjects scheduled</td></tr>';
     list.forEach(function (s) {
       const cls = kindClass(s).replace('k-', 'r-') + (s.pending ? ' r-pending' : '') + (s.done ? ' r-done' : '');
-      const e = s.pending ? suggestionOf(PLAN_OF.get(s), s) : null;
-      let title = esc(s.pending ? pendingPrintTitle(s) + (e ? ' (suggested: ' + e.code + ' ' + e.title + ')' : '') : s.title);
+      let title = esc(s.pending ? pendingPrintTitle(s) : s.title);
       if (s.chosen) title = '◆ ' + title;
       html += '<tr class="' + cls + '">' + (ticks ? '<td class="pd-tick">' + (s.done ? '✓' : '') + '</td>' : '') +
         '<td class="pd-code">' + esc(s.pending ? '—' : s.code) + '</td><td class="pd-title">' + title + '</td>' +
@@ -8682,15 +8657,6 @@
       }
       case 'jump': ev.preventDefault(); flashSlot(el.dataset.slot); break;
       case 'picker-open': openPicker(el.dataset.slot); break;
-      case 'suggested': {
-        const s = ctx.byId[el.dataset.slot];
-        const e = s ? suggestionOf(ctx, s) : null;
-        if (!e) break;
-        noteChange('chose ' + e.code + ' for ' + where(s));
-        if (ctx.custom) setCustomSubject(s.idx, e.code, '', e.cp); else setPick(s.id, { code: e.code, title: e.title });
-        renderMoving(function () { tellSet(s.id, e.code); });
-        break;
-      }
       case 'inline': {
         const s = ctx.byId[el.dataset.slot];
         const code = el.dataset.code;

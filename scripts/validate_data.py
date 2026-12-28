@@ -64,7 +64,6 @@ def check_order(d, rules):
     plan = json.loads((ROOT / "data" / "recommended-2027.json").read_text(encoding="utf-8"))
     laid = recommended.arrange(d)
     options = {o["pathwayKey"]: o for o in laid["options"]}
-    unpublished = set()
     for deg in laid["degrees"]:
         entries, components = defaultdict(list), defaultdict(list)
         for c in deg["catalogue"]:
@@ -91,7 +90,6 @@ def check_order(d, rules):
                 err(f"{key}: {law} law subjects a session instead of {usual}, with no reason given")
 
             # ---- every subject in a session it runs in, or one whose sessions are not published yet
-            llb = {c["code"] for r in rows if r["kind"] == "llb" for comp in r["pool"] for c in components[comp]}
             named = {r["code"] for r in rows if r["kind"] in ("fixed", "option")}
             for r in rows:
                 where = f"{key} Y{r['year']} {r['session']}"
@@ -103,19 +101,11 @@ def check_order(d, rules):
                         err(f"{where}: none of the choices in {r['title']} runs in {r['session']}")
                 elif r["kind"] in ("llb", "pool") and not any(is_offered(c, r["session"]) for comp in r["pool"] for c in components[comp]):
                     err(f"{where}: {r['title']} has nothing to choose in {r['session']}")
-                code = r.get("suggest")
-                if r["kind"] == "llb" and code not in llb - named:
-                    err(f"{where}: {code}, suggested there, is not one of its LLB Alternates")
-                elif code and not any(is_offered(c, r["session"]) for c in entries[code]):
-                    unpublished.add((code, r["session"]))
-            suggested = [r["suggest"] for r in rows if r["kind"] == "llb"]
-            if len(set(suggested)) != len(suggested):
-                err(f"{key}: an LLB Alternate is suggested twice")
 
             # ---- what each law subject needs comes before it, full-time and part-time
             full_time = {r["home"]: r["year"] * 2 + (r["session"] == "Spring") for r in rows}
             for view, at in (("full-time", full_time), ("part-time", part_time(rows))):
-                placed = {r.get("suggest") or r["code"]: at[r["home"]] for r in rows if r["kind"] in ("fixed", "option", "llb")}
+                placed = {r["code"]: at[r["home"]] for r in rows if r["kind"] in ("fixed", "option")}
                 for code, k in placed.items():
                     rule = rules.get(code, {})
                     for name, late in (("before", 0), ("with", 1)):
@@ -128,8 +118,6 @@ def check_order(d, rules):
                     before = sum(r["cp"] for r in rows if at[r["home"]] < k)
                     if before < rule.get("cp", 0):
                         err(f"{key}: {code} needs {rule['cp']} CP first and has {before} in the {view} view")
-    for code, session in sorted(unpublished):
-        warn(f"recommended order: {code} is suggested in {session}, where nothing is published for it yet")
     return len(laid["pathways"])
 
 
