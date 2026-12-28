@@ -81,6 +81,12 @@ function check(cond, msg) {
   else { failures++; console.log('FAIL', msg); }
 }
 
+// The page puts some things off for a moment, such as handing the focus back once a window has closed and it has drawn itself
+// again. A busy runner can ask before that has happened, so a check on one of those waits for it, up to two seconds.
+const soon = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 2000 }).then(() => true, () => false);
+// the pointer counts again 250 ms after the page has scrolled, so this waits for that from the moment it did
+const afterScroll = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done, 300))));
+
 async function newPage(browser, opts) {
   // reduced motion by default: updates are then instant, so checks can read the page straight after a click
   const page = await browser.newPage(Object.assign({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' }, opts || {}));
@@ -1746,20 +1752,20 @@ async function renderPdf(page, key, mode, orient, file) {
   const torts = await slotOf(ux, 'LAWS 2013');
   const consult = await slotOf(ux, 'ACCT 1005');
   // a hover that scrolls the page first counts only once the pointer moves again, as it would for a person
-  const rest = async sel => { await ux.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await ux.waitForTimeout(280); await ux.hover(sel); };
+  const rest = async sel => { await ux.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await afterScroll(ux); await ux.hover(sel); };
+  const marked = (i, as) => soon(ux, ([id, word]) => document.getElementById('slot-' + id).getAttribute('data-xray') === word, [i, as]);
   await rest(`#slot-${property} .subj-title`);
-  await ux.waitForTimeout(320);
+  await marked(first, 'Prerequisite');
   const up = await ux.evaluate(([a, b, c]) => [a, b, c].map(i => document.getElementById('slot-' + i).getAttribute('data-xray')), [first, contracts, consult]);
   check(up[0] === 'Prerequisite' && up[1] === 'Prerequisite' && up[2] === null, `hovering LAWS 3082 should mark LAWS 1003 and LAWS 2003 as prerequisites and leave others, got ${JSON.stringify(up)}`);
   check(/2027 Handbook/.test(await ux.textContent('#xray-note')) && await ux.$eval(`#slot-${consult}`, e => getComputedStyle(e).opacity) === '0.34', 'the chain should name its source and dim unrelated cards');
   await rest(`#slot-${first} .subj-title`);
-  await ux.waitForTimeout(320);
+  await marked(property, 'Unlocks');
   const down = await ux.evaluate(([a, b]) => [a, b].map(i => document.getElementById('slot-' + i).getAttribute('data-xray')), [property, torts]);
   check(down[0] === 'Unlocks' && down[1] === 'Unlocks', `hovering LAWS 1003 should show what it unlocks, got ${JSON.stringify(down)}`);
   check(!/Usually/.test(await ux.content()), 'the old general order should be gone, as the Handbook has the real rules');
   await ux.mouse.move(2, 2);
-  await ux.waitForTimeout(160);
-  check(!(await ux.$('#grid.is-xray')) && await ux.isHidden('#xray-note'), 'moving away should clear the chain');
+  check(await soon(ux, () => !document.querySelector('#grid.is-xray')) && await ux.isHidden('#xray-note'), 'moving away should clear the chain');
   check(!(await ux.$(`#slot-${consult} .chain-btn`)) && !!(await ux.$(`#slot-${torts} .chain-btn`)), 'only subjects with a chain should offer the Chain button');
   await ux.click(`#slot-${torts} .chain-btn`);
   await ux.mouse.move(2, 2);
@@ -1964,7 +1970,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const opener = await ux.$(`#slot-${await ux.evaluate(() => WSLSA.context().slots.find(s => s.kind === 'llb').id)} [data-action="picker-open"]`);
   await opener.focus();
   await ux.keyboard.press('Enter');
-  check(await ux.evaluate(() => document.getElementById('app').inert) && await ux.evaluate(() => !!document.activeElement.closest('.modal')), 'a window should make the page inert and take focus');
+  check(await soon(ux, () => document.getElementById('app').inert) && await soon(ux, () => !!document.activeElement.closest('.modal')), 'a window should make the page inert and take focus');
   let escaped = false;
   for (let i = 0; i < 90; i++) {
     await ux.keyboard.press('Tab');
@@ -1978,17 +1984,17 @@ async function renderPdf(page, key, mode, orient, file) {
   check(/Esc/.test(await ux.textContent('.modal-tools')), 'the picker should show its keyboard hints');
   await ux.keyboard.press('Escape');
   await ux.waitForTimeout(40);
-  check(!(await ux.$('.modal')) && await ux.evaluate(() => !document.getElementById('app').inert) && await ux.evaluate(() => document.activeElement.dataset.action === 'picker-open'), 'Esc should close the window and return focus to what opened it');
+  check(!(await ux.$('.modal')) && await soon(ux, () => !document.getElementById('app').inert) && await soon(ux, () => document.activeElement.dataset.action === 'picker-open'), 'Esc should close the window and return focus to what opened it');
 
   // ---------------------------------------------------------------- catalogue search states
   await ux.evaluate(() => { document.activeElement.blur(); });
   await ux.keyboard.press('/');
-  check(await ux.evaluate(() => document.activeElement.id === 'grid-q'), '/ should go to the filter on the plan');
+  check(await soon(ux, () => document.activeElement.id === 'grid-q'), '/ should go to the filter on the plan');
   await ux.keyboard.press('Escape');
   await ux.click('.page-tab[data-page="subjects"]');
   await ux.evaluate(() => { document.activeElement.blur(); document.getElementById('cat-q').scrollIntoView({ block: 'center' }); });
   await ux.keyboard.press('/');
-  check(await ux.evaluate(() => document.activeElement.id === 'cat-q'), '/ should go to the catalogue search when the catalogue is on screen');
+  check(await soon(ux, () => document.activeElement.id === 'cat-q'), '/ should go to the catalogue search when the catalogue is on screen');
   await ux.fill('#cat-q', 'zzzzqqqq');
   check(!!(await ux.$('#cat-results .pick-empty [data-action="cat-reset"]')), 'an empty catalogue search should offer Clear filters');
   await ux.click('[data-action="cat-reset"]');
@@ -2012,8 +2018,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await mo.waitForFunction(() => !document.documentElement.classList.contains('vt-cards'));
   await mo.selectOption('#sel-degree', '2848');
   check(!!(await mo.$('#grid.is-entering')), 'choosing a degree should settle the cards in');
-  await mo.waitForTimeout(1100);
-  check(!(await mo.$('#grid.is-entering')), 'the entrance should tidy up after itself');
+  check(await soon(mo, () => !document.querySelector('#grid.is-entering')), 'the entrance should tidy up after itself');
   // going to another page and back: each is drawn when asked for, keeps the place it was left at, and Back steps through them
   await mo.evaluate(() => window.scrollTo(0, 700));
   await mo.waitForTimeout(80);
@@ -2048,8 +2053,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await mo.click('[data-action="import-open"]');
   await mo.keyboard.press('Escape');
   await mo.click('[data-action="progress-open"]', { force: true }).catch(() => {});
-  await mo.waitForTimeout(220);
-  check(!(await mo.$('#modal-root.closing')), 'opening straight after closing should not leave the old fade running');
+  check(await soon(mo, () => !document.querySelector('#modal-root.closing')), 'opening straight after closing should not leave the old fade running');
   await mo.evaluate(() => { const b = document.querySelector('#modal-root .modal-x'); if (b) b.click(); });
   await mo.waitForTimeout(220);
   // a subject glides to its new session in a custom plan
@@ -2160,18 +2164,18 @@ async function renderPdf(page, key, mode, orient, file) {
   check(changed(start, await layout()) === '', 'Undo should put the subject back');
   // open: press a subject, then a session
   await mv.click('#mover-tab');
-  check(await mv.evaluate(() => document.activeElement.id === 'mover-h' && document.getElementById('mover-tab').hidden && document.querySelectorAll('#mover .mv-chip').length === WSLSA.context().slots.length), 'the panel should open with every subject in it and take focus');
+  check(await soon(mv, () => document.activeElement.id === 'mover-h' && document.getElementById('mover-tab').hidden && document.querySelectorAll('#mover .mv-chip').length === WSLSA.context().slots.length), 'the panel should open with every subject in it and take focus');
   await mv.focus('#mover .mv-chip[data-slot="' + await idOf('LAWS 2013') + '"]');
   await mv.keyboard.press('Enter');
-  check(await mv.evaluate(() => document.activeElement.getAttribute('aria-pressed') === 'true' && /LAWS 2013 is ready to move/.test(document.getElementById('mover-says').textContent) && /Move LAWS 2013 to Year 3 Spring, 40 CP\. Check: 50 CP/.test(document.querySelector('#mover .mv-sess[data-y="3"][data-s="Spring"] .mv-go').getAttribute('aria-label'))), 'pressing a subject should ready it to move and say what each session would mean');
+  check(await soon(mv, () => document.activeElement.getAttribute('aria-pressed') === 'true' && /LAWS 2013 is ready to move/.test(document.getElementById('mover-says').textContent) && /Move LAWS 2013 to Year 3 Spring, 40 CP\. Check: 50 CP/.test(document.querySelector('#mover .mv-sess[data-y="3"][data-s="Spring"] .mv-go').getAttribute('aria-label'))), 'pressing a subject should ready it to move and say what each session would mean');
   await mv.keyboard.press('Escape');
   check(await mv.evaluate(() => !document.querySelector('#mover [aria-pressed="true"]') && !document.getElementById('mover').hidden), 'Esc should let go of the subject first');
   await mv.keyboard.press('Enter');
   await mv.focus('#mover .mv-years > li:last-child .mv-sess[data-s="Spring"] .mv-go');
   await mv.keyboard.press('Enter');
-  check(await inYear('LAWS 2013') === '6Spring' && await mv.evaluate(() => /mv-chip/.test(document.activeElement.className) && /LAWS 2013/.test(document.activeElement.textContent)), 'the subject should go to a new year from the keyboard, and keep focus in the panel');
+  check(await inYear('LAWS 2013') === '6Spring' && await soon(mv, () => /mv-chip/.test(document.activeElement.className) && /LAWS 2013/.test(document.activeElement.textContent)), 'the subject should go to a new year from the keyboard, and keep focus in the panel');
   await mv.keyboard.press('Escape');
-  check(await mv.isHidden('#mover') && await mv.evaluate(() => document.activeElement.id === 'mover-tab'), 'Esc should close the panel and give focus back to its tab');
+  check(await mv.isHidden('#mover') && await soon(mv, () => document.activeElement.id === 'mover-tab'), 'Esc should close the panel and give focus back to its tab');
   // the words at the foot never shift the list while a subject is held over it
   await mv.click('#mover-tab');
   const shift = await mv.evaluate(() => { const b = document.getElementById('mover'); b.scrollTop = 9999; const y = () => document.querySelector('#mover .mv-years').getBoundingClientRect().top; const one = y(); document.getElementById('mover-says').innerHTML = 'x<br>x<br>x<br>x<br>x<br>x'; const two = y(); document.getElementById('mover-says').innerHTML = 'x'; return [one, two, y()]; });
@@ -2257,10 +2261,10 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await ph.isHidden('#mover'), 'a press on the plan should close it there');
   await ph.$eval('.pop-item[data-action="mover-toggle"]', b => b.click());
   await ph.$eval('#mover .mv-x', b => b.click());
-  check(await ph.isHidden('#mover') && await ph.evaluate(() => document.activeElement.matches('.plan-tools .pop-btn')), 'closing it there should give focus back to Plan tools');
+  check(await ph.isHidden('#mover') && await soon(ph, () => document.activeElement.matches('.plan-tools .pop-btn')), 'closing it there should give focus back to Plan tools');
   await ph.$eval('.pop-item[data-action="mover-toggle"]', b => b.click());
   await ph.$eval('#mover .mv-sess[data-y="3"][data-s="Autumn"] .mv-go', b => b.click());
-  check(await ph.isHidden('#mover') && await ph.evaluate(() => document.activeElement.dataset.y === '3'), 'a session pressed there should close the panel and show that session');
+  check(await ph.isHidden('#mover') && await soon(ph, () => document.activeElement.dataset.y === '3'), 'a session pressed there should close the panel and show that session');
   check(ph.errors.length === 0, 'Move subjects on a phone console errors: ' + ph.errors.join('; '));
   await ph.close();
   }
@@ -2370,38 +2374,46 @@ async function renderPdf(page, key, mode, orient, file) {
     check((await pt.textContent('#details [data-done-row] .cpv')).trim() === '10 / 400 CP' && await pt.$eval('#details [data-done-row] .sbar span', e => e.style.width) === '3%', 'ticking should show on the Degree page');
     await pt.click(`#slot-${a1} .tick`);
 
-    // hover intent: nothing dims until the pointer has rested, and the Chain button responds at once
+    // hover intent: nothing dims until the pointer has rested, and the Chain button responds at once. The page times it, from
+    // the pointer reaching the spot to the chain showing, as a pause here would count how busy this computer is as well.
+    const took = async spot => {
+      await pt.evaluate(s => {
+        const grid = document.getElementById('grid');
+        window.reached = window.shown = 0;
+        const over = e => { if (e.target.closest(s)) { window.reached = performance.now(); document.removeEventListener('pointerover', over, true); } };
+        document.addEventListener('pointerover', over, true);
+        new MutationObserver((list, o) => { if (grid.classList.contains('is-xray')) { window.shown = performance.now(); o.disconnect(); } }).observe(grid, { attributes: true, attributeFilter: ['class'] });
+      }, spot);
+      await pt.hover(spot);
+      return await soon(pt, () => window.shown > 0) ? pt.evaluate(() => Math.round(window.shown - window.reached)) : Infinity;
+    };
     const prop = await idOf('LAWS 3082');
     const stray = await idOf('ACCT 1005');
     await pt.evaluate(i => document.getElementById('slot-' + i).scrollIntoView({ block: 'center' }), prop);
-    await pt.waitForTimeout(300);
-    await pt.hover(`#slot-${prop} .subj-title`);
-    await pt.waitForTimeout(90);
-    check(!(await pt.$('#grid.is-xray')), 'passing over a card should not dim anything');
-    await pt.waitForTimeout(240);
-    check(!!(await pt.$('#grid.is-xray')), 'resting on a card should show its chain');
+    await pt.mouse.move(2, 2);
+    await afterScroll(pt);
+    const onCard = await took(`#slot-${prop} .subj-title`);
+    check(onCard >= 200, `passing over a card should not dim anything, its chain showed after ${onCard} ms`);
+    check(onCard < Infinity, 'resting on a card should show its chain');
     await pt.mouse.move(2, 2);
     await pt.mouse.move(2, 2);
-    await pt.waitForTimeout(120);
-    check(!(await pt.$('#grid.is-xray')), 'leaving should clear the chain');
+    check(await soon(pt, () => !document.querySelector('#grid.is-xray')), 'leaving should clear the chain');
     await pt.hover(`#slot-${prop} .subj-title`);
     await pt.mouse.wheel(0, 300);
     await pt.waitForTimeout(340);
     check(!(await pt.$('#grid.is-xray')), 'scrolling should cancel a pending chain');
     const under = await pt.evaluate(() => { const c = document.querySelector('#grid .chain-btn').closest('.subj'); c.scrollIntoView({ block: 'center' }); return c.dataset.slot; });
-    await pt.waitForTimeout(300);
+    await afterScroll(pt);
     const ub = await (await pt.$(`#slot-${under} .subj-title`)).boundingBox();
     await pt.mouse.move(ub.x + 5, ub.y + 5);
     await pt.mouse.move(ub.x + 12, ub.y + 7);
-    await pt.waitForTimeout(320);
-    check(!!(await pt.$('#grid.is-xray')), 'moving the pointer on a card after scrolling should bring up its chain');
+    check(await soon(pt, () => !!document.querySelector('#grid.is-xray')), 'moving the pointer on a card after scrolling should bring up its chain');
     await pt.mouse.move(2, 2);
-    await pt.waitForTimeout(120);
+    await soon(pt, () => !document.querySelector('#grid.is-xray'));
     await pt.evaluate(i => document.getElementById('slot-' + i).scrollIntoView({ block: 'center' }), prop);
-    await pt.waitForTimeout(300);
-    await pt.hover(`#slot-${prop} .chain-btn`);
-    await pt.waitForTimeout(70);
-    check(!!(await pt.$('#grid.is-xray')), 'the Chain button should respond at once');
+    await afterScroll(pt);
+    const onButton = await took(`#slot-${prop} .chain-btn`);
+    check(onButton < onCard - 100, `the Chain button should respond at once, it took ${onButton} ms where a card took ${onCard}`);
     await pt.mouse.move(2, 2);
     await pt.waitForTimeout(120);
 
@@ -2420,7 +2432,7 @@ async function renderPdf(page, key, mode, orient, file) {
     check(JSON.stringify(clinicRows) === JSON.stringify(['LAWS 3053', 'LAWS 3074', 'LAWS 3077', 'LAWS 4012', 'LAWS 4017']), `Clinics & Internships should list the five subjects, got ${JSON.stringify(clinicRows)}`);
     check((await pt.$$('#cat-results .area-tag')).length >= 5, 'matching rows should show their area');
     await pt.click('[data-action="cat-area"][data-area=""]');
-    check((await pt.$$('#cat-results tbody tr')).length > 60, 'All Areas should bring everything back');
+    check(await soon(pt, () => document.querySelectorAll('#cat-results tbody tr').length > 60), 'All Areas should bring everything back');
     await pt.click('[data-action="tab"][data-tab="structure"]');
     const llbSlot = await pt.evaluate(() => WSLSA.context().slots.find(s => s.kind === 'llb' && s.session === 'Autumn').id);
     await pt.click(`#slot-${llbSlot} [data-action="picker-open"]`);
@@ -2551,9 +2563,9 @@ async function renderPdf(page, key, mode, orient, file) {
   // the skip link
   await lay.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
   await lay.keyboard.press('Tab');
-  check(await lay.evaluate(() => document.activeElement.classList.contains('skip-link') && document.activeElement.getBoundingClientRect().top >= 0), 'the first Tab should show the skip link');
+  check(await soon(lay, () => document.activeElement.classList.contains('skip-link') && document.activeElement.getBoundingClientRect().top >= 0), 'the first Tab should show the skip link');
   await lay.keyboard.press('Enter');
-  check(await lay.evaluate(() => document.activeElement.id === 'plan-heading' && !location.hash), 'the skip link should move focus to the plan, without changing the address');
+  check(await soon(lay, () => document.activeElement.id === 'plan-heading' && !location.hash), 'the skip link should move focus to the plan, without changing the address');
   await lay.evaluate(() => window.scrollTo(0, 0));
   // the School of Law advice stays in view, and its detail opens from it
   check(/2026 Handbook/.test(await lay.textContent('.hero-note')) && await lay.isVisible('.hero-note') && await lay.isHidden('#enquiry-box .phase-grid'), 'the first screen should show the advice with the detail closed');
@@ -2658,7 +2670,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await settled();
   await lay.keyboard.press('Escape');
   await settled();
-  check((await shelf()).open === 'false' && !(await shelf()).over && await lay.evaluate(() => document.activeElement.id) === 'shelf-btn', 'Escape should put the shelf away and go back to its bar');
+  check((await shelf()).open === 'false' && !(await shelf()).over && await soon(lay, () => document.activeElement.id === 'shelf-btn'), 'Escape should put the shelf away and go back to its bar');
   await lay.evaluate(() => document.getElementById('shelf-btn').click());
   await settled();
   await lay.click('#year-4 .year-cp');
@@ -2733,7 +2745,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ph.click('[data-action="top-menu"]');
   check(await ph.isVisible('[data-action="print"]') && await ph.isVisible('.top-actions .top-link') && await ph.getAttribute('[data-action="top-menu"]', 'aria-expanded') === 'true', 'the menu should open');
   await ph.keyboard.press('Escape');
-  check(await ph.isHidden('[data-action="print"]') && await ph.evaluate(() => document.activeElement.dataset.action === 'top-menu'), 'Esc should close the menu and return to its button');
+  check(await ph.isHidden('[data-action="print"]') && await soon(ph, () => document.activeElement.dataset.action === 'top-menu'), 'Esc should close the menu and return to its button');
   await ph.click('[data-action="top-menu"]');
   await ph.mouse.click(6, 700);
   check(await ph.isHidden('[data-action="print"]'), 'pressing elsewhere should close the menu');
@@ -2741,7 +2753,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await ph.click('[data-action="export-open"]');
   check(await ph.isHidden('.top-actions .tbtn-primary') && !!(await ph.$('.modal')), 'a menu item should run and close the menu');
   await ph.keyboard.press('Escape');
-  check(await ph.evaluate(() => document.activeElement.dataset.action === 'top-menu'), 'closing a window opened from the menu should return to the menu button');
+  check(await soon(ph, () => document.activeElement.dataset.action === 'top-menu'), 'closing a window opened from the menu should return to the menu button');
   await ph.click('.enq-pill');
   check(await ph.evaluate(() => document.documentElement.scrollWidth <= 390), 'the open Law support box should not cause sideways scrolling');
   await ph.click('.enq-pill');
@@ -2783,7 +2795,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await slotDone(firstTick) && await hi.isEnabled(undoBtn) && /ticked LAWS 1003/.test(await hi.getAttribute(undoBtn, 'title')), 'ticking should enable Undo and name the change');
   await hi.keyboard.press('Control+z');
   check(!(await slotDone(firstTick)) && /Undid: ticked LAWS 1003/.test(await hi.textContent('#toast')) && !!(await hi.$('#toast [data-action="redo"]')), `Ctrl+Z should undo from a tick and say what it undid, got "${await hi.textContent('#toast')}"`);
-  check(await hi.evaluate(i => document.activeElement.dataset.action === 'done' && document.activeElement.dataset.slot === i, firstTick) && await hi.isDisabled(undoBtn) && await hi.isEnabled(redoBtn), 'focus should stay on the tick, with Redo now available');
+  check(await soon(hi, i => document.activeElement.dataset.action === 'done' && document.activeElement.dataset.slot === i, firstTick) && await hi.isDisabled(undoBtn) && await hi.isEnabled(redoBtn), 'focus should stay on the tick, with Redo now available');
   await hi.keyboard.press('Control+y');
   check(await slotDone(firstTick) && /Redid: ticked LAWS 1003/.test(await hi.textContent('#toast')), 'Ctrl+Y should redo');
   await hi.keyboard.press('Control+z');
@@ -2800,7 +2812,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check((await hist()).undo === beforeSession + 1 && /marked Year 1 Autumn done/.test((await hist()).undoLabel), 'marking a session done should be one step');
   await hi.click(undoBtn);
   check(/^0 \/ 400/.test((await hi.textContent('#progress-num')).trim()), 'Undo should unmark the whole session');
-  check(await hi.evaluate(() => document.activeElement.dataset.action === 'undo' || document.activeElement.dataset.action === 'redo'), 'focus should stay on the undo controls');
+  check(await soon(hi, () => document.activeElement.dataset.action === 'undo' || document.activeElement.dataset.action === 'redo'), 'focus should stay on the undo controls');
   // a new change clears what could be redone
   check((await hist()).redo === 1, 'Undo should make the change redoable');
   await hi.click(`#slot-${firstTick} .tick`);
@@ -2876,7 +2888,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(await as.$eval(`#slot-${inPlanSlot}`, e => { const r = e.getBoundingClientRect(); return e.classList.contains('flash') && r.top >= 0 && r.bottom <= innerHeight; }), 'the badge should scroll to and flash the card');
   check(/is in Year 1 Autumn/.test(await as.textContent('#toast')), 'the toast should say where it is');
   await as.click('#toast [data-action="cat-back"]');
-  check(await as.evaluate(() => document.activeElement.classList.contains('plan-badge') && document.activeElement.dataset.code === 'LAWS 1003'), 'Back to catalogue should return to the row');
+  check(await soon(as, () => document.activeElement.classList.contains('plan-badge') && document.activeElement.dataset.code === 'LAWS 1003'), 'Back to catalogue should return to the row');
   // an alternate that runs in only one of the two sessions, with open slots in both
   const alt = await as.evaluate(() => {
     const c = WSLSA.context();
@@ -2898,7 +2910,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check((await headingSkips(as, '#modal-root')).length === 0, 'the window headings should not skip a level');
   await as.click(`.modal .assign-slot[data-slot="${assignRows[0].id}"]`);
   check(await as.evaluate(i => WSLSA.context().byId[i].code, assignRows[0].id) === alt.code && !(await as.$('.modal')), 'choosing a slot should put the subject there and close the window');
-  check(/^In Plan \(Y\d[AS]u?\)\s*$/.test(await as.textContent(catRow(alt.code) + ' .plan-badge')) && await as.evaluate(c => document.activeElement.dataset && document.activeElement.dataset.code === c, alt.code), 'the row should change to In Plan, with focus still on it');
+  check(/^In Plan \(Y\d[AS]u?\)\s*$/.test(await as.textContent(catRow(alt.code) + ' .plan-badge')) && await soon(as, c => document.activeElement.dataset && document.activeElement.dataset.code === c, alt.code), 'the row should change to In Plan, with focus still on it');
   check(await as.$eval('#cat-results .table-scroll', t => t.scrollTop) === tableTop, 'assigning should leave the catalogue list where it was');
   check(/assigned to Year/.test(await as.textContent('#toast')) && !!(await as.$('#toast [data-action="undo"]')), 'the toast should confirm and offer Undo');
   await as.click('#toast [data-action="undo"]');
@@ -3208,7 +3220,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await fi2.evaluate(() => document.fonts.ready);
   await fi2.evaluate(() => document.activeElement.blur());
   await fi2.keyboard.press('/');
-  check(await fi2.evaluate(() => document.activeElement.id === 'grid-q') && await fi2.getAttribute('#grid-q', 'placeholder') === 'Find a subject in your plan ( / )', '/ should go to the filter');
+  check(await soon(fi2, () => document.activeElement.id === 'grid-q') && await fi2.getAttribute('#grid-q', 'placeholder') === 'Find a subject in your plan ( / )', '/ should go to the filter');
   await fi2.keyboard.type('torts');
   const tortsSlot = await codeSlot(fi2, 'LAWS 2013');
   check(!!(await fi2.$(`#slot-${tortsSlot}.is-match`)) && (await fi2.$$('#grid .subj.is-match')).length === 1 && /Torts/i.test(await fi2.textContent(`#slot-${tortsSlot} .subj-title mark`)), 'typing should highlight the matching card and words');
@@ -3223,7 +3235,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const hits = await fi2.$$eval('#grid .subj.is-match', c => c.map(x => x.dataset.slot));
   check(hits.length > 1, 'the check needs more than one match');
   await fi2.keyboard.press('Enter');
-  check(await fi2.$eval(`#slot-${hits[0]}`, c => c.classList.contains('flash')) && /^1 of /.test(await fi2.textContent('#grid-status')) && await fi2.evaluate(() => document.activeElement.id === 'grid-q'), 'Enter should go to the first match and keep typing focus');
+  check(await fi2.$eval(`#slot-${hits[0]}`, c => c.classList.contains('flash')) && /^1 of /.test(await fi2.textContent('#grid-status')) && await soon(fi2, () => document.activeElement.id === 'grid-q'), 'Enter should go to the first match and keep typing focus');
   await fi2.keyboard.press('Enter');
   check(await fi2.$eval(`#slot-${hits[1]}`, c => c.classList.contains('flash')), 'Enter again should go to the next');
   await fi2.keyboard.press('Shift+Enter');
@@ -3237,11 +3249,11 @@ async function renderPdf(page, key, mode, orient, file) {
   await fi2.keyboard.press('Escape');
   check(await fi2.inputValue('#grid-q') === '' && !(await fi2.$('#grid .subj.is-match')) && !(await fi2.$('#grid.is-filtering')) && !(await fi2.$('#dmap i.hit')) && !(await fi2.$('.subj-title mark')), 'Esc should clear the filter and every mark');
   await fi2.keyboard.press('Escape');
-  check(await fi2.evaluate(() => document.activeElement.id !== 'grid-q') && !(await fi2.$('#gridbar.is-searching')), 'Esc again should leave the box, and the bar should stop sticking');
+  check(await soon(fi2, () => document.activeElement.id !== 'grid-q') && !(await fi2.$('#gridbar.is-searching')), 'Esc again should leave the box, and the bar should stop sticking');
   const beforeKey = await fi2.evaluate(() => Math.round(scrollY));
   await fi2.keyboard.press('Control+k');
   const keyStack = await stack();
-  check(await fi2.evaluate(() => document.activeElement.id === 'grid-q') && keyStack.y === beforeKey && Math.abs(keyStack.barTop - keyStack.shelf) <= 2, `Ctrl+K deep in the plan should bring the filter to the screen without moving the page, got ${JSON.stringify(keyStack)} from ${beforeKey}`);
+  check(await soon(fi2, () => document.activeElement.id === 'grid-q') && keyStack.y === beforeKey && Math.abs(keyStack.barTop - keyStack.shelf) <= 2, `Ctrl+K deep in the plan should bring the filter to the screen without moving the page, got ${JSON.stringify(keyStack)} from ${beforeKey}`);
   await fi2.keyboard.press('Escape');
   check(await fi2.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim()) === '0px', 'the plan should go back up once the filter is out of use');
   // a match in a folded year shows on its bar, and Enter opens it
@@ -3391,7 +3403,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await t6.evaluate(() => WSLSA.select('2785|BASE'));
   await t6.waitForSelector('#tour-prompt:not([hidden])');
   await t6.click('[data-action="tour-accept"]');
-  check(await t6.isVisible('#tour') && await t6.isHidden('#tour-prompt') && await t6.evaluate(() => document.getElementById('app').inert) && await t6.evaluate(() => document.activeElement.dataset.action === 'tour-next'), 'Start Tour should open it with focus on Next');
+  check(await t6.isVisible('#tour') && await t6.isHidden('#tour-prompt') && await soon(t6, () => document.getElementById('app').inert) && await soon(t6, () => document.activeElement.dataset.action === 'tour-next'), 'Start Tour should open it with focus on Next');
   const planBefore = await t6.evaluate(() => JSON.stringify(WSLSA.state()));
   const stepTargets = ['#cover-main', '#progress-box', '#shelf', '.desk', '#section-tools', '.subj.tour-target', '#advisory .sheet-head', '#details .sheet-head', '#enquiry-box'];
   for (let i = 0; i < stepTargets.length; i++) {
@@ -3430,11 +3442,11 @@ async function renderPdf(page, key, mode, orient, file) {
   await t6.keyboard.press('ArrowLeft');
   check(await tourStep() === 'Step 1 of 9', 'the first step should stay put');
   for (let i = 0; i < 6; i++) await t6.keyboard.press('Tab');
-  check(await t6.evaluate(() => !!document.activeElement.closest('.tour-card')), 'Tab should stay in the tour');
+  check(await soon(t6, () => !!document.activeElement.closest('.tour-card')), 'Tab should stay in the tour');
   await t6.keyboard.press('Control+z');
   check(await t6.isVisible('#tour'), 'keys for the page should wait until the tour is over');
   await t6.keyboard.press('Escape');
-  check(await t6.isHidden('#tour') && await t6.evaluate(() => ['tour-start', 'pop-toggle'].includes(document.activeElement.dataset.action)), 'Esc should end it and go back to where it was started');
+  check(await t6.isHidden('#tour') && await soon(t6, () => ['tour-start', 'pop-toggle'].includes(document.activeElement.dataset.action)), 'Esc should end it and go back to where it was started');
   await t6.click('[data-action="tour-start"]');
   await t6.click('[data-action="tour-skip"]');
   check(await t6.isHidden('#tour'), 'Skip Tour should end it');
@@ -3465,7 +3477,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(b0.position === 'fixed' && b0.right === 18 && b0.bottom === 18 && b0.z === '48', `the box should sit bottom right, got ${JSON.stringify(b0)}`);
   check(/Law support and 2027 help/.test(await en.textContent('.enq-pill')) && await en.textContent('#enq-badge') === '< 80 Law CP' && await en.isHidden('#enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'false', 'the pill should show its label and status');
   await en.clickRaw('.hero-note [data-action="enq-open"]');
-  check(await en.isVisible('#enq-card') && await en.evaluate(() => document.activeElement.id === 'enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'true', 'the link in the banner should open the box and move to it');
+  check(await en.isVisible('#enq-card') && await soon(en, () => document.activeElement.id === 'enq-card') && await en.getAttribute('.enq-pill', 'aria-expanded') === 'true', 'the link in the banner should open the box and move to it');
   await en.clickRaw('.hero-note [data-action="enq-open"]');
   check(await en.isVisible('#enq-card'), 'pressing the link again should leave the box open');
   const enqRect = await en.$eval('#enq-card', c => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.right <= innerWidth; });
@@ -3506,7 +3518,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await en.clickRaw('.enq-pill');
   await en.focus('[data-action="enq-copy"]');
   await en.keyboard.press('Escape');
-  check(await en.isHidden('#enq-card') && await en.evaluate(() => document.activeElement.classList.contains('enq-pill')), 'Esc inside it should minimise it and return to the pill');
+  check(await en.isHidden('#enq-card') && await soon(en, () => document.activeElement.classList.contains('enq-pill')), 'Esc inside it should minimise it and return to the pill');
   await en.clickRaw('.enq-pill');
   await en.mouse.click(8, 500);
   check(await en.isHidden('#enq-card'), 'pressing outside it should minimise it');
@@ -3795,7 +3807,7 @@ async function renderPdf(page, key, mode, orient, file) {
   const [n0, left0, flags0, ready0] = [await ckN(), await ckLeft(), await ckFlags(), await ck.textContent('#advisory .adv-ready b')];
   await ck.click('#risk-tbc [data-action="check-dismiss"]');
   check(await ckN() === n0 - 1 && await ckLeft() === left0 - 1 && (await ck.$$('#risk-gone .ck')).length === 1, 'dismissing one check should take out that one alone');
-  check(await ck.evaluate(() => document.activeElement.dataset.action === 'check-dismiss'), 'and leave the keyboard on the next one');
+  check(await soon(ck, () => document.activeElement.dataset.action === 'check-dismiss'), 'and leave the keyboard on the next one');
   await ck.click('#risk-advisor [data-action="check-dismiss"]');
   check(await ckN() === n0 - 2 && await ckFlags() === flags0 - 1 && await ck.textContent('#advisory .adv-ready b') === ready0, 'a dismissed prerequisite note should leave its card too, and the percentage ready should not move');
   await ck.reload();
@@ -3823,7 +3835,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await calm.clickRaw(moreBtn);
   check(await calm.isVisible('#top-actions [data-action="export-open"]') && await calm.isVisible('#top-actions [data-action="reset"]') && await calm.isVisible('#top-actions [data-action="backup-save"]') && await calm.isVisible('#top-actions .top-link') && await calm.getAttribute(moreBtn, 'aria-expanded') === 'true', 'More should open');
   await calm.keyboard.press('Escape');
-  check(await calm.isHidden('#top-more-menu') && await calm.getAttribute(moreBtn, 'aria-expanded') === 'false' && await calm.evaluate(() => document.activeElement.getAttribute('aria-controls') === 'top-more-menu'), 'Esc should close More and return to its button');
+  check(await calm.isHidden('#top-more-menu') && await calm.getAttribute(moreBtn, 'aria-expanded') === 'false' && await soon(calm, () => document.activeElement.getAttribute('aria-controls') === 'top-more-menu'), 'Esc should close More and return to its button');
   await calm.clickRaw(moreBtn);
   await calm.mouse.click(8, 500);
   check(await calm.isHidden('#top-more-menu'), 'pressing elsewhere should close More');
@@ -3832,7 +3844,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(!!(await calm.$('.modal')) && await calm.isHidden('#top-more-menu'), 'an item in More should run and close it');
   await calm.keyboard.press('Escape');
   await calm.waitForTimeout(20);
-  check(await calm.evaluate(() => document.activeElement.getAttribute('aria-controls') === 'top-more-menu'), 'closing that window should return to More');
+  check(await soon(calm, () => document.activeElement.getAttribute('aria-controls') === 'top-more-menu'), 'closing that window should return to More');
   const dlBtn = calm.waitForEvent('download');
   await calm.click('#top-actions [data-action="backup-save"]');
   check(/^wslsa-plan-backup-/.test((await dlBtn).suggestedFilename()), 'Download Backup should work from More');
@@ -4342,9 +4354,15 @@ async function renderPdf(page, key, mode, orient, file) {
   await lively.evaluate(() => window.scrollTo(0, 2400));
   await lively.waitForTimeout(250);
   const still = () => lively.evaluate(() => { const c = document.getElementById('bg-canvas'); return Array.from(c.getContext('2d').getImageData(0, 0, c.width, 40).data).reduce((a, x) => (a * 31 + x) % 1000003, 7); });
-  const restA = await still();
-  await lively.waitForTimeout(400);
-  check(await still() === restA, 'the lights should rest while the cover is out of sight');
+  let before = await still();
+  let resting = false;
+  for (let i = 0; i < 5 && !resting; i++) {
+    await lively.waitForTimeout(400);
+    const now = await still();
+    resting = now === before;
+    before = now;
+  }
+  check(resting, 'the lights should rest while the cover is out of sight');
   await lively.evaluate(() => window.scrollTo(0, 0));
   await lively.waitForTimeout(200);
   const lightsAt = () => lively.evaluate(() => { const c = document.getElementById('bg-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (c.width * c.height); });
@@ -4404,7 +4422,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await pastPg.close();
   // a note on a session, kept with the plan, in its link and on paper
   await hb.click('#year-3 .session[data-s="Spring"] [data-action="session-note"]');
-  check(/Note for Spring 2029/.test(await hb.textContent('#note-h')) && await hb.evaluate(() => document.activeElement.id === 'note-text'), 'a note should open its own window, ready to type in');
+  check(/Note for Spring 2029/.test(await hb.textContent('#note-h')) && await soon(hb, () => document.activeElement.id === 'note-text'), 'a note should open its own window, ready to type in');
   await hb.fill('#note-text', 'Exchange semester in Leiden');
   await hb.click('.modal-note [type="submit"]');
   const noted = await hb.evaluate(() => { WSLSA.preparePrint({ mode: 'A', orient: 'portrait' }); return { text: document.querySelector('#year-3 .session[data-s="Spring"] .session-note').textContent, link: WSLSA.linkText(), paper: (document.querySelector('#print-root .pd-notes') || {}).textContent || '', button: document.querySelector('#year-3 .session[data-s="Spring"] .note-btn').textContent }; });
@@ -4766,7 +4784,8 @@ async function renderPdf(page, key, mode, orient, file) {
     return p;
   };
   const bk = await watched({ hasTouch: true, isMobile: true });
-  const nothing = () => bk.evaluate(() => !document.querySelector('#modal-root .modal, #top-actions.is-open, .pop-menu:not([hidden]), #enq-card:not([hidden]), #mover:not([hidden]), #tour:not([hidden])') && !document.querySelector('#app').inert);
+  const nothing = () => !document.querySelector('#modal-root .modal, #top-actions.is-open, .pop-menu:not([hidden]), #enq-card:not([hidden]), #mover:not([hidden]), #tour:not([hidden])') && !document.querySelector('#app').inert;
+  const watches = n => soon(bk, k => window.watching.size === k, n);
   const openLlb = p => p.evaluate(() => Array.from(document.querySelectorAll('#grid .subj button')).find(b => /Select LLB/.test(b.textContent)).click());
   const opened = {
     'a window': () => openLlb(bk),
@@ -4778,32 +4797,28 @@ async function renderPdf(page, key, mode, orient, file) {
   };
   for (const [what, open] of Object.entries(opened)) {
     await open();
-    await bk.waitForTimeout(60);
-    const was = await nothing();
+    await watches(1);
+    const was = await bk.evaluate(nothing);
     const taken = await bk.evaluate(() => window.pressBack());
-    await bk.waitForTimeout(60);
-    check(!was && taken && await nothing() && await bk.evaluate(() => window.watching.size === 0), `Back with ${what} open should close it and stay on the page`);
+    check(!was && taken && await soon(bk, nothing) && await watches(0), `Back with ${what} open should close it and stay on the page`);
   }
   // closed by its own button there is nothing left for Back to close, so the next press leaves as it always has
   await openLlb(bk);
   await bk.clickRaw('#modal-root .modal-x');
-  await bk.waitForTimeout(60);
-  check(await nothing() && !(await bk.evaluate(() => window.pressBack())), 'a window closed by its button should leave nothing for Back to close');
+  check(await soon(bk, nothing) && await watches(0) && !(await bk.evaluate(() => window.pressBack())), 'a window closed by its button should leave nothing for Back to close');
   // Esc on a keyboard is one step as well, not two
   await bk.clickRaw('.plan-tools .pop-btn');
   await bk.click('.plan-tools [data-action^="mover"]');
   await openLlb(bk);
-  await bk.waitForTimeout(60);
+  await watches(1);
   await bk.keyboard.press('Escape');
-  await bk.waitForTimeout(60);
-  check(await bk.isVisible('#mover') && !(await bk.$('#modal-root .modal')) && await bk.evaluate(() => window.watching.size === 1), 'Esc should close the window and leave the panel under it open');
+  check(await soon(bk, () => !document.querySelector('#modal-root .modal')) && await watches(1) && await bk.isVisible('#mover'), 'Esc should close the window and leave the panel under it open');
   await bk.evaluate(() => window.pressBack());
   // going back a page takes the window that was open on it along
   await bk.clickRaw('.page-tab[data-page="checks"]');
   await bk.evaluate(() => document.querySelector('[data-action="export-open"]').click());
   await bk.goBack();
-  await bk.waitForTimeout(100);
-  check(await bk.evaluate(() => document.body.dataset.page) === 'plan' && await nothing() && await bk.evaluate(() => window.watching.size === 0), 'going back a page should close the window opened on the page before');
+  check(await soon(bk, () => document.body.dataset.page === 'plan') && await soon(bk, nothing) && await watches(0), 'going back a page should close the window opened on the page before');
   check(bk.errors.length === 0, 'Back button console errors: ' + bk.errors.join('; '));
   await bk.context().close();
   const desk = await watched({});
