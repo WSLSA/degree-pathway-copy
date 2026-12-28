@@ -181,8 +181,10 @@ def tight_js(name):
 
 def website_page(html):
     """The explorer as code for its page on the WSLSA website. The Source editor there tidies the markup of a page that is pasted into
-    it (it leaves out every empty element, for one) and keeps a script as it is, so the explorer travels packed inside a script."""
-    before, after = (SRC / "website-page.html").read_text(encoding="utf-8").split("@@PACKED@@")
+    it (it leaves out every empty element, for one) and keeps a script as it is, so the explorer travels packed inside a script. The
+    notes of the template are left out, so the file holds the code to paste and nothing else."""
+    template = (SRC / "website-page.html").read_text(encoding="utf-8")
+    before, after = tight(re.sub(r"<!--.*?-->|/\*.*?\*/|^\s*//.*?$", "", template, flags=re.S | re.M)).split("@@PACKED@@")
     page = html.encode("utf-8")
     try:
         old = WEBSITE.read_text(encoding="utf-8")

@@ -4843,9 +4843,10 @@ async function renderPdf(page, key, mode, orient, file) {
   const packed = /atob\(`([\w+/=\s]+)`\)/.exec(code);
   check(!!packed && zlib.gunzipSync(Buffer.from(packed[1], 'base64')).toString('utf8') === built, 'the code for the WSLSA website should hold the explorer exactly as it is built');
   check(!/wslsa\.github\.io/.test(built + code), 'nothing in the explorer should lead to its old address');
+  check(!!packed && /^<style/.test(code) && /<\/script>$/.test(code) && !/<!--|\/\*|^\s*\/\//m.test(code.replace(packed[1], '')), 'the file for the WSLSA website should hold its code and nothing else');
   check((code.match(/<\/?script/g) || []).length === 2 && !/<script>[^]*<[^]*<\/script>/.test(code), 'the script for the WSLSA website should have no markup in it, as an editor could change it');
   const OWN = 'https://wslsa.com.au/public/pages/degree-explorer';
-  check(built.includes(`<meta property="og:url" content="${OWN}">`) && code.includes(OWN), 'the explorer should know the address of its page on the WSLSA website');
+  check(built.includes(`<meta property="og:url" content="${OWN}">`), 'the explorer should know the address of its page on the WSLSA website');
 
   // a page as the website makes it: the menu, the trail and title, the narrow column that cuts off what is wider, and the footer
   const around = (inner, page) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Degree Explorer</title>' +

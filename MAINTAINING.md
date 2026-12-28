@@ -153,7 +153,7 @@ To test, install Playwright with Chromium (`npm install` then `npx playwright in
 
 ## The page on the WSLSA website
 
-The WSLSA website runs on TidyHQ, where a page is made by pasting code into its Source editor. That editor tidies the markup it is given (it leaves out every empty element, for one), so a whole web page would come out of it broken, however it keeps a script as it is. `build_app.py` therefore packs the finished app inside a script, in `dist/wslsa-website-page.txt` (about 400 KB, from the template `src/website-page.html`), and on the page that script unpacks the app and shows it in a frame that fills the window under the website's menu.
+The WSLSA website runs on TidyHQ, where a page is made by pasting code into its Source editor. That editor tidies the markup it is given (it leaves out every empty element, for one), so a whole web page would come out of it broken, however it keeps a script as it is. `build_app.py` therefore packs the finished app inside a script, in `dist/wslsa-website-page.txt` (about 400 KB, from the template `src/website-page.html` without its notes, so all of the file is code to paste), and on the page that script unpacks the app and shows it in a frame that fills the window under the website's menu.
 
 To put a new version there, run `python3 scripts/build_app.py`, open `dist/wslsa-website-page.txt`, copy all of it and paste it into the Source editor of that page over the code that is there.
 
