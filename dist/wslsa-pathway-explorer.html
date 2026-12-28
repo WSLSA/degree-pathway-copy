@@ -4834,13 +4834,19 @@ caught = !!turning && ev.target === document.documentElement;
 if (caught) turning.skipTransition();
 }, true);
 document.addEventListener('click', function (ev) {
-if (!caught || ev.target !== document.documentElement) return;
+if (ev.target !== document.documentElement || !(caught || turning)) return;
 caught = false;
+const pass = function () {
 const el = document.elementFromPoint(ev.clientX, ev.clientY);
 if (!el || el === document.documentElement) return;
 const field = el.closest('a, button, input, select, textarea, [tabindex]');
 if (field) field.focus({ preventScroll: true });
 el.dispatchEvent(new MouseEvent('click', ev));
+};
+const vt = turning;
+if (!vt) { pass(); return; }
+vt.skipTransition();
+vt.finished.then(pass, pass);
 });
 const GLIDE = { duration: 360, easing: 'cubic-bezier(.22, 1, .36, 1)' };
 let gliding = [];

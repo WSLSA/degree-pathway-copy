@@ -2066,6 +2066,15 @@ async function renderPdf(page, key, mode, orient, file) {
   await mo.waitForFunction(() => document.body.dataset.page === 'degree');
   await mo.mouse.click(...icon);
   check(await soon(mo, () => document.body.dataset.page === 'checks') && mo.errors.length === 0, `an icon pressed while another page comes up should count as well, got ${mo.errors.join('; ')}`);
+  // Safari can say nothing of a finger until it is lifted, so that only the click arrives
+  await mo.waitForTimeout(450);
+  await still();
+  await mo.evaluate(() => { window.mute = e => e.stopImmediatePropagation(); window.addEventListener('pointerdown', window.mute, true); });
+  await mo.mouse.click(...await spot('.page-tab[data-page="degree"] svg'));
+  await mo.waitForFunction(() => document.body.dataset.page === 'degree');
+  await mo.mouse.click(...icon);
+  check(await soon(mo, () => document.body.dataset.page === 'checks'), 'a press that is only heard of once it is over should count as well');
+  await mo.evaluate(() => window.removeEventListener('pointerdown', window.mute, true));
   await mo.waitForTimeout(450);
   await still();
   await mo.setViewportSize({ width: 1360, height: 900 });

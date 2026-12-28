@@ -3579,21 +3579,27 @@
     vt.ready.catch(function () { /* a skipped transition is not an error */ });
   }
   // While it runs the browser shows pictures of the page, and a press on a picture reaches nothing. So a press ends it there and
-  // then, and goes to what is under the pointer.
+  // then, and goes to what is under the pointer. Safari can keep a finger to itself until it is lifted, so the click ends it too.
   let caught = false;
   document.addEventListener('pointerdown', function (ev) {
     caught = !!turning && ev.target === document.documentElement;
     if (caught) turning.skipTransition();
   }, true);
   document.addEventListener('click', function (ev) {
-    if (!caught || ev.target !== document.documentElement) return;
+    if (ev.target !== document.documentElement || !(caught || turning)) return;
     caught = false;
-    const el = document.elementFromPoint(ev.clientX, ev.clientY);
-    if (!el || el === document.documentElement) return;
-    const field = el.closest('a, button, input, select, textarea, [tabindex]');
-    if (field) field.focus({ preventScroll: true });
-    // the same press again, whatever it lands on: a part of an icon has no click() of its own
-    el.dispatchEvent(new MouseEvent('click', ev));
+    const pass = function () {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      if (!el || el === document.documentElement) return;
+      const field = el.closest('a, button, input, select, textarea, [tabindex]');
+      if (field) field.focus({ preventScroll: true });
+      // the same press again, whatever it lands on: a part of an icon has no click() of its own
+      el.dispatchEvent(new MouseEvent('click', ev));
+    };
+    const vt = turning;
+    if (!vt) { pass(); return; }
+    vt.skipTransition();
+    vt.finished.then(pass, pass);
   });
   // In the plan it is the years and the subjects themselves that glide from where they were to where they are, and only the
   // ones on the screen. No picture is taken of anything, so whatever lies over the plan stays where it is and stays in sight, a

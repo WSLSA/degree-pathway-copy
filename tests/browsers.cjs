@@ -179,6 +179,38 @@ async function walk(browser, engine, device) {
     check(!lie.left && lie.top === 70 && Math.abs(lie.under) < 2 && !lie.sideways, tag + ': the explorer should fill the window under the menu of the website, got ' + JSON.stringify(lie));
     await site.close();
   });
+  // a press that comes while something still moves has to count. WebKit says nothing of a finger until it is lifted while the pages
+  // cross-fade in a frame, and Firefox is left out as this is about the engines that phones and tablets have
+  if (engine !== 'firefox') await step('counts a second press that comes quickly', async () => {
+    const site = await context.newPage();
+    site.on('pageerror', e => errors.push(e.message));
+    await site.emulateMedia({ reducedMotion: 'no-preference' });
+    await site.route(PAGE + '**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: WEBSITE }));
+    await site.goto(PAGE);
+    const holder = await site.waitForSelector('#wslsa-degree-explorer iframe');
+    const frame = await holder.contentFrame();
+    await frame.waitForFunction(() => !!window.WSLSA && document.querySelectorAll('#grid .subj').length > 0);
+    const real = async sel => {
+      const at = await frame.evaluate(q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+      const box = await holder.boundingBox();
+      await (device ? site.touchscreen.tap(box.x + at[0], box.y + at[1]) : site.mouse.click(box.x + at[0], box.y + at[1]));
+    };
+    const comes = (fn, arg) => frame.waitForFunction(fn, arg, { timeout: 5000 }).then(() => true, () => false);
+    const on = page => comes(p => document.body.dataset.page === p, page);
+    await real('.page-tab[data-page="checks"]');
+    await on('checks');
+    await real('.page-tab[data-page="subjects"]');
+    check(await on('subjects'), tag + ': a page tab pressed while another page comes up should be opened');
+    await real('.page-tab[data-page="plan"]');
+    check(await on('plan'), tag + ': and the plan again');
+    await comes(() => !document.getAnimations().some(a => /view-transition/.test((a.effect || {}).pseudoElement || '')));
+    await frame.evaluate(() => document.querySelector('#year-1').scrollIntoView({ behavior: 'instant' }));
+    await comes(() => Math.abs(document.querySelector('#year-1').getBoundingClientRect().top) < 300);
+    await real('#year-1 .year-toggle');
+    const seen = await frame.evaluate(() => { const t = document.querySelector('.page-tab[aria-current]'); const r = t.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && t.contains(e); });
+    check(seen && await comes(() => document.getElementById('year-1-body').hidden && !document.querySelector('#grid.is-gliding')), tag + ': closing a year should leave the word on the raised tab in sight and put the year away');
+    await site.close();
+  });
   await step('the name in the logo', async () => {
     const drawn = await page.evaluate(() => ['.ct-ws', '.ct-lsa', '.foot-ws', '.foot-lsa'].map(s => Math.round(document.querySelector(s).getBBox().width)));
     check(drawn.every(w => w > 2000), tag + ': the name should be drawn in the letters of the logo, in the masthead and in the footer, got ' + drawn.join(', '));
