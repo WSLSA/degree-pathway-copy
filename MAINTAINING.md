@@ -2,11 +2,11 @@
 
 An interactive degree pathway explorer for Western Sydney University law students, built from 2027 Student Handbook data (the source workbook in `data/source/`). The site credits the Handbook as its source and does not mention the workbook, so `WORDING` in `scripts/build_app.py` takes its name out of the text it supplies.
 
-**Live site: https://wslsa.github.io/degree-pathway-copy/** (works on phones, tablets and computers).
+**The explorer's page: https://wslsa.com.au/public/pages/degree-explorer**, on the WSLSA website under Memberships (see "The page on the WSLSA website" below). GitHub Pages also publishes a copy on every push, at https://wslsa.github.io/degree-pathway-copy/, and the links and PDFs that students made before the move lead there, so it has to stay up.
 
-Sample PDF exports: [2788 Accounting, custom pathway (Mode A)](https://wslsa.github.io/degree-pathway-copy/samples/2788-T046-accounting-custom-pathway-A4-portrait.pdf) · [2788 Accounting, complete handbook sheet (Mode B)](https://wslsa.github.io/degree-pathway-copy/samples/2788-T046-accounting-handbook-sheet-A4-portrait.pdf) · [2848 Laws, custom pathway, landscape (Mode A)](https://wslsa.github.io/degree-pathway-copy/samples/2848-laws-custom-pathway-A4-landscape.pdf)
+Sample PDF exports: [2788 Accounting, custom pathway (Mode A)](samples/2788-T046-accounting-custom-pathway-A4-portrait.pdf) · [2788 Accounting, complete handbook sheet (Mode B)](samples/2788-T046-accounting-handbook-sheet-A4-portrait.pdf) · [2848 Laws, custom pathway, landscape (Mode A)](samples/2848-laws-custom-pathway-A4-landscape.pdf)
 
-The same app is a single self-contained file, `dist/wslsa-pathway-explorer.html` (about 1.5 MB), with every degree, pathway and subject embedded, so it also works offline, can be emailed, or can be hosted anywhere static (SharePoint, a WSLSA website). Nothing is sent anywhere: a student's choices are saved in their own browser, and the Copy share link button carries a plan to another device.
+The same app is a single self-contained file, `dist/wslsa-pathway-explorer.html` (about 1.1 MB), with every degree, pathway and subject embedded, so it also works offline, can be emailed, or can be hosted anywhere static (SharePoint, a WSLSA website). Nothing is sent anywhere: a student's choices are saved in their own browser, and the Copy share link button carries a plan to another device.
 
 ## What it does
 
@@ -91,7 +91,9 @@ The same app is a single self-contained file, `dist/wslsa-pathway-explorer.html`
 
 **Grid view and quick filter.** `applyGridFilter` runs after every render and tick and only sets classes on what is already on the page, so the PDF and the plan itself are untouched. Remaining only hides done cards and folds finished years, Action needed shows what `actionSlots` returns (the same risks the advisory counts, plus every subject in an overloaded session) and leaves out years with none of them, and the view is saved in the browser but is not in share links. A view's own opening and closing of years is kept in `ui.viewFold`, so it never changes the student's folds, and `yearIsFolded` decides what shows. Ticking passes `keepFolds` and a ticked card keeps `.just-done` until the next render, so nothing disappears under a student's hand. A jump to something the view hides goes back to All. The filter uses the same `searchScore` as the pickers, marks matches in the cards and on `#dmap`, and goes through them with Enter. The bar only joins the sticky stack while the filter is in use (`syncGridBar` sets `--bar-h`), so it costs no height otherwise, and on a phone only its search row stays (`--bar-hide`).
 
-**Layout and navigation.** The app is one document with four pages (Plan, Checks, Subjects and Degree), and `showPage` shows the parts of `index.html` whose `data-on` names the page. Only the page on screen is drawn, so the catalogue, which is by far the largest part, waits until it is asked for. Each page is a step in the browser's history, so Back works, and `ui.left` keeps the place each one was left at. The tabs sit in the masthead, and at 760 px and below they move to the bottom of the screen with Undo beside them (`--foot-h` is their height).
+**Layout and navigation.** The app is one document with four pages (Plan, Checks, Subjects and Degree), and `showPage` shows the parts of `index.html` whose `data-on` names the page. Only the page on screen is drawn, so the catalogue, which is by far the largest part, waits until it is asked for. Each page is a step in the browser's history, so Back works, and `ui.left` keeps the place each one was left at. On a phone whose browser has `CloseWatcher`, Back first closes whatever covers the plan (`watchBack`), and Esc does the same one thing at a time (`putAway`). The tabs sit in the masthead, and at 760 px and below they move to the bottom of the screen with Undo beside them (`--foot-h` is their height).
+
+**Loading.** On a phone the page is mostly waiting for its download, so `build_app.py` leaves out the comments and indentation of `src/` and writes each subject and each pathway row once, however many degrees share it, and `app.js` puts them together again as it starts. The masthead and the cover are drawn while the rest is still on its way, with "Loading your plan" at about the height the cover is going to have, so nothing jumps when the plan arrives. A small crest travels with them (`wslsa-crest-small.png`) and the full one comes last. On a first visit the fonts are only fetched once the plan is on the screen (`takeFonts`), while a later visit has them stored and takes them from the start. The Subjects table draws its first 30 rows with the page and the rest right behind it (`addCatRows`), in columns of a set width. Symbols such as ↗ and ↶ are drawn as shapes (`OUT` and `turnArrow`), because few fonts have them and a browser looks through every font on the device for one before it draws the page. If the app cannot start, because JavaScript is off, the browser is too old or the connection was lost on the way, the cover says what to do.
 
 **Dismissing a check.** Every check on the Checks page has its own dismiss button. `CHECKS` in `app.js` gives each kind a key and a name, `state.hush` keeps the dismissed keys for each pathway and for the student's own plan, and `shownRisks` returns the risks without them, which is what the count, the cards and the Action needed view read. A key holds the subject and, where it matters, its session, so moving a subject to another session it does not run in raises a new check. `ctx.risks` stays whole, as the percentage ready and the PDF use it.
 
@@ -120,7 +122,8 @@ data/wslsa-2027.json                     complete JSON data store
         │  scripts/validate_data.py      integrity checks
         │  scripts/build_app.py          bundles src/ + data into one file
         ▼
-dist/wslsa-pathway-explorer.html
+dist/wslsa-pathway-explorer.html         the app, as one web page
+dist/wslsa-website-page.txt              the same app, as code for its page on the WSLSA website
 ```
 
 The extractor reads every sheet without truncation: 13 degrees from `Overview`, 48 degree/major combinations and 6 advisor notes from `Lists`, all 1,915 rows of `Pathway Data`, and from each of the 13 degree sheets the key facts, program structure, recommended pathway(s), major/minor session tables, the 1,582-row subject catalogue (including every LLB Alternate with level, Autumn/Spring campuses and data source) and the "Check with your advisor" notes. It also resolves each choice slot to its pool and pre-renders the Handbook QR codes as SVG.
@@ -148,18 +151,32 @@ python3 scripts/build_app.py
 
 To test, install Playwright with Chromium (`npm install` then `npx playwright install chromium`) and run `npm test` for the behaviour checks across all 49 pathways, `npm run test:pdf` to also render every pathway in both modes and orientations and check page counts and page placement (needs poppler's `pdfinfo` and `pdftotext`), `npm run test:import` to also import generated Subject Results PDFs (one with text, one as a picture that needs OCR) through the real PDF reader and text recogniser (needs internet), or `npm run samples` to regenerate the PDFs in `samples/`. The default run checks Import my progress without the network, with lines as the reader gives them and the date fixed at 1 November 2026.
 
+## The page on the WSLSA website
+
+The WSLSA website runs on TidyHQ, where a page is made by pasting code into its Source editor. That editor tidies the markup it is given (it leaves out every empty element, for one), so a whole web page would come out of it broken, however it keeps a script as it is. `build_app.py` therefore packs the finished app inside a script, in `dist/wslsa-website-page.txt` (about 400 KB, from the template `src/website-page.html`), and on the page that script unpacks the app and shows it in a frame that fills the window under the website's menu.
+
+To put a new version there, run `python3 scripts/build_app.py`, open `dist/wslsa-website-page.txt`, copy all of it and paste it into the Source editor of that page over the code that is there.
+
+Plan links, the "Your plan" line of the PDF and the clean address after a link is opened all use the address of the page that the frame is on (`HOST` and `pageUrl` in `app.js`), so they are right whatever the page is called. Only a copy opened as a file, and the sample PDFs, use a fixed address, which is the `og:url` line in `src/index.html` and `SITE` in `tests/e2e.cjs`, so change those two if the page is ever renamed.
+
+A frame has habits of its own, and `settle` in the template answers them: the print shortcut prints the plan and not the page around it, a jump to a subject leaves the website's page where it is, the website's footer comes into reach at the end of the explorer, and an open menu of the website closes when the explorer is pressed. Opening one of those menus also adds a step to the browser's history, so in a frame each step of the explorer carries the page it belongs to and `popstate` leaves any other alone. A browser from before Chrome 80, Safari 16.4 or Firefox 113 cannot unpack the app, and the page tells the student to use a newer one. `--part=website` in the tests goes through all of this on a stand-in for a page of the website.
+
+A browser keeps a saved plan for each address, so a plan begun at the GitHub address has to be carried over with Download backup and Import my progress.
+
 ## Publishing
 
 `.github/workflows/pages.yml` runs on every push. It validates the data, confirms the committed `dist/` build matches the source, runs the end-to-end checks in Chromium, and walks through the explorer in WebKit (the engine in Safari) and Firefox. That last job runs inside Playwright's own image, which has the browsers and their system libraries ready, so when `playwright` changes in `package.json`, change the version of the image in the workflow to match. When those pass on the default branch, it publishes the app to GitHub Pages as `index.html`, together with the sample PDFs. The one-time setup is **Settings > Pages > Build and deployment > Source: GitHub Actions**; until then the workflow still tests every push and leaves a notice instead of publishing. Keep the repository public: on GitHub's free plan, making it private switches Pages off, and making it public again does not switch it back on, so the Source setting has to be chosen again and the workflow re-run.
 
-To update the live site after the workbook changes, replace the file in `data/source/`, run the three rebuild commands above, and push. The site's address is `https://<owner>.github.io/<repository>/`, so renaming the repository or moving it to another account or organisation moves the site, and GitHub does not redirect the old address. This copy's deploy step fills in the page's link-preview address with the main site's address (`SITE_URL` in the workflow), so change it there if that address changes. A custom domain (Settings > Pages > Custom domain) keeps one stable address regardless of owner or repository name.
+To update the live site after the workbook changes, replace the file in `data/source/`, run the three rebuild commands above, and push. The site's address is `https://<owner>.github.io/<repository>/`, so renaming the repository or moving it to another account or organisation moves the site, and GitHub does not redirect the old address. The app is built with the address of its page on the WSLSA website, so the deploy step gives this copy its own (`SITE_URL` in the workflow), with the picture for link previews and the icon for a phone's home screen that go with it. A custom domain (Settings > Pages > Custom domain) keeps one stable address regardless of owner or repository name.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
 | `dist/wslsa-pathway-explorer.html` | The finished app; open this |
+| `dist/wslsa-website-page.txt` | The finished app as code to paste into the WSLSA website |
 | `src/index.html`, `src/styles.css`, `src/print.css`, `src/app.js` | App source (screen styles, print/PDF styles, logic) |
+| `src/website-page.html` | What goes around the app on the WSLSA website |
 | `data/wslsa-2027.json` | Complete extracted data store |
 | `data/recommended-2027.json` | The session each subject is shown in, and Law sessions published since the workbook was made |
 | `data/prerequisites.json` | Prerequisites of the Law subjects, written by `scripts/extract_prereqs.py` |

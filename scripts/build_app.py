@@ -2,17 +2,24 @@
 """Bundle src/ + the data into one self-contained HTML file.
 
 Usage:
-    python3 scripts/build_app.py            # writes dist/wslsa-pathway-explorer.html
+    python3 scripts/build_app.py            # writes dist/wslsa-pathway-explorer.html and dist/wslsa-website-page.txt
+
+The first is the explorer as one web page, and the second is the same page as code to paste into the WSLSA website.
 
 The full JSON data store keeps every workbook field. The app payload drops only fields that are
 duplicated elsewhere in the store (degree-sheet copies of Pathway Data, key facts repeated from
-Overview, per-row degree/major keys) and packs pathway and catalogue rows as arrays to keep the
-single file small enough to email or host anywhere.
+Overview, per-row degree/major keys), and it writes each subject and each pathway row once, however
+many degrees share it, because a page this size is mostly waiting for the download on a phone. For the
+same reason the page is built without the comments and indentation of src/, so src/ is the place to read
+and change it.
 
 The pathways are built in the order data/recommended-2027.json gives them (see recommended.py).
 """
 import base64
+import gzip
+import itertools
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -25,6 +32,7 @@ PRACTICE = ROOT / "data" / "practice-areas.json"
 PRE2027 = ROOT / "data" / "pre2027.json"
 SRC = ROOT / "src"
 OUT = ROOT / "dist" / "wslsa-pathway-explorer.html"
+WEBSITE = ROOT / "dist" / "wslsa-website-page.txt"
 
 DEGREE_FIELDS = [
     "code", "title", "label", "cp", "ftYears", "ptYears", "intake", "intakeList", "campuses", "campusList",
@@ -55,7 +63,32 @@ def reworded(text):
     return text
 
 
+class Table:
+    """Rows that many degrees share, each written once and pointed to by its number."""
+    def __init__(self):
+        self.rows, self.at = [], {}
+
+    def add(self, row):
+        key = json.dumps(row)
+        if key not in self.at:
+            self.at[key] = len(self.rows)
+            self.rows.append(row)
+        return self.at[key]
+
+
+def subject_list(subjects):
+    """The other WSU subjects as one line of text per subject area: {"ACCT": "0002Accounting Fundamentals (WSTC)|..."}."""
+    out = {}
+    for area, group in itertools.groupby(subjects, key=lambda x: x["code"][:4]):
+        lines = [x["code"][5:] + x["title"] for x in group]
+        if area in out or any("|" in line or not re.match(r"\d{4}\S", line) for line in lines):
+            sys.exit(f"The {area} subjects of the subject list cannot be packed: check their order, codes and titles")
+        out[area] = "|".join(lines)
+    return out
+
+
 def payload(d):
+    subjects, rows = Table(), Table()
     degrees = []
     rhythms = list(dict.fromkeys(o["rhythm"] for o in d["options"]))
     for deg in d["degrees"]:
@@ -65,16 +98,20 @@ def payload(d):
             out["majorNote"] = deg["majorNote"]
         out["accreditation"] = [{k: a[k] for k in ("name", "abbr", "status")} for a in deg["accreditation"]]
         out["exitAwards"] = [{k: e[k] for k in ("code", "name", "exitOnly")} for e in deg["exitAwards"]]
-        out["catalogue"] = [[c["component"], c["level"], c["code"], c["title"], c["autumn"], c["spring"], c["cp"],
-                             c["source"]] for c in deg["catalogue"]]
+        # [component, [the numbers of its subjects]] for each run of one component, in the order of the catalogue
+        out["catalogue"] = [[name, [subjects.add([c["level"], c["code"], c["title"], c["autumn"], c["spring"], c["cp"], c["source"]])
+                                    for c in run]]
+                            for name, run in itertools.groupby(deg["catalogue"], key=lambda c: c["component"])]
         degrees.append(out)
     pathways = {}
     for key, slots in d["pathways"].items():
-        pathways[key] = [[s["year"], s["session"][0], s["slot"], s["code"], s["title"], s["type"], s["offered"],
-                          s["cp"], s["notes"], s["kind"], s.get("pool"),
-                          [[o["code"], o["title"], o["tbcFlag"]] for o in s["options"]] if s.get("options") else None,
-                          s["home"]]
-                         for s in slots]
+        # [the place it is shown in, the number of its row, and its place in the workbook where that is another one]
+        pathways[key] = []
+        for s in slots:
+            place = f"{s['year']}{s['session'][0]}{s['slot']}"
+            row = rows.add([s["code"], s["title"], s["type"], s["offered"], s["cp"], s["notes"], s["kind"], s.get("pool"),
+                            [[o["code"], o["title"], o["tbcFlag"]] for o in s["options"]] if s.get("options") else None])
+            pathways[key].append([place, row] + ([s["home"]] if s["home"] != place else []))
     meta = {k: d["meta"][k] for k in ("explorerIntro", "legend", "campuses", "extractedOn", "counts")}
     meta["explorerIntro"] = reworded(meta["explorerIntro"])
     meta["subjectList"] = d["meta"].get("subjectList")
@@ -84,7 +121,9 @@ def payload(d):
         "options": [dict({k: o[k] for k in OPTION_FIELDS}, rhythm=rhythms.index(o["rhythm"])) for o in d["options"]],
         "rhythms": rhythms,
         "pathways": pathways,
-        "extra": [[x["code"], x["title"]] for x in d.get("additionalSubjects", [])],
+        "subjects": subjects.rows,
+        "rows": rows.rows,
+        "extra": subject_list(d.get("additionalSubjects", [])),
         "older": recommended.older_subjects(),
         "prereqs": prereqs(),
         "practice": {k: v for k, v in json.loads(PRACTICE.read_text(encoding="utf-8")).items() if k != "about"},
@@ -121,18 +160,53 @@ def data_uri(name):
     return "data:image/png;base64," + base64.b64encode((SRC / "assets" / name).read_bytes()).decode("ascii")
 
 
+def tight(text):
+    """Lines without the space around them, and no empty ones."""
+    return "\n".join(line.strip() for line in text.split("\n") if line.strip())
+
+
+def tight_css(name):
+    return tight(re.sub(r"/\*.*?\*/", "", (SRC / name).read_text(encoding="utf-8"), flags=re.S))
+
+
+def tight_js(name):
+    """The app without its comments and indentation. A line is only a comment, or only indented, when no string runs over
+    it, so this stops if one ever does (a template string, or a line that ends in a backslash)."""
+    text = (SRC / name).read_text(encoding="utf-8")
+    if "`" in text or re.search(r"\\\n", text):
+        sys.exit(f"src/{name} has a string that runs over a line, so its comments cannot be left out line by line")
+    text = re.sub(r"^\s*/\*.*?\*/\s*$", "", text, flags=re.S | re.M)
+    return "// built from src/ by scripts/build_app.py\n" + tight(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+
+
+def website_page(html):
+    """The explorer as code for its page on the WSLSA website. The Source editor there tidies the markup of a page that is pasted into
+    it (it leaves out every empty element, for one) and keeps a script as it is, so the explorer travels packed inside a script."""
+    before, after = (SRC / "website-page.html").read_text(encoding="utf-8").split("@@PACKED@@")
+    page = html.encode("utf-8")
+    try:
+        old = WEBSITE.read_text(encoding="utf-8")
+        if old.startswith(before) and old.endswith(after) and gzip.decompress(base64.b64decode(old[len(before):-len(after)])) == page:
+            return old  # another version of zlib packs the same page into other text, which is no change
+    except (OSError, ValueError, EOFError):
+        pass  # there is none yet, or it was cut short
+    text = base64.b64encode(gzip.compress(page, 9, mtime=0)).decode("ascii")
+    return before + "\n".join(re.findall(".{1,150}", text)) + after
+
+
 def main():
     d = recommended.arrange(recommended.load())
     data_js = json.dumps(payload(d), ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    html = (SRC / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r"<!--.*?-->|^\s*//.*?$", "", (SRC / "index.html").read_text(encoding="utf-8"), flags=re.S | re.M)
+    html = tight(html) + "\n"
     parts = {
-        "/*@@STYLES@@*/": (SRC / "styles.css").read_text(encoding="utf-8"),
-        "/*@@PRINT_STYLES@@*/": (SRC / "print.css").read_text(encoding="utf-8"),
-        "/*@@APP@@*/": (SRC / "app.js").read_text(encoding="utf-8"),
+        "/*@@STYLES@@*/": tight_css("styles.css"),
+        "/*@@PRINT_STYLES@@*/": tight_css("print.css"),
+        "/*@@APP@@*/": tight_js("app.js"),
         "@@DATA@@": data_js,
+        "@@CREST_SMALL@@": data_uri("wslsa-crest-small.png"),
         "@@CREST@@": data_uri("wslsa-crest.png"),
         "@@FAVICON@@": data_uri("favicon.png"),
-        "@@TOUCH_ICON@@": data_uri("apple-touch-icon.png"),
     }
     for marker, content in parts.items():
         if html.count(marker) != 1:
@@ -141,6 +215,8 @@ def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(html, encoding="utf-8")
     print(f"Wrote {OUT} ({OUT.stat().st_size / 1024:.0f} KB, data payload {len(data_js) / 1024:.0f} KB)")
+    WEBSITE.write_text(website_page(html), encoding="utf-8")
+    print(f"Wrote {WEBSITE} ({WEBSITE.stat().st_size / 1024:.0f} KB)")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,8 @@
 The source is the full logo, crest above the wordmark, on a white background. This script turns the
 white into transparency (keeping anti-aliased edges), then writes:
 
-    src/assets/wslsa-crest.png       crest only (lion, shield, griffin): banner, footer, hero, PDF
+    src/assets/wslsa-crest.png       crest only (lion, shield, griffin): the large marks behind the cover and footer, PDF
+    src/assets/wslsa-crest-small.png the same for the masthead, cover and footer, small enough to arrive with the page
     src/assets/favicon.png           crest on a white tile for the browser tab
     src/assets/apple-touch-icon.png  the same at 180 px for home-screen shortcuts
     src/assets/og-image.png          full logo on white, 1200 x 630, for link previews
@@ -72,6 +73,7 @@ def main():
     top, bottom = crest_rows(logo)
     crest = trim(logo.crop((0, top, logo.width, bottom)))
     save_png(crest, OUT / "wslsa-crest.png", colours=96)
+    save_png(crest.resize((256, round(crest.height * 256 / crest.width)), Image.LANCZOS), OUT / "wslsa-crest-small.png", colours=96)
     save_png(tile(crest, 64, fill=0.96), OUT / "favicon.png")
     save_png(tile(crest, 180, fill=0.84), OUT / "apple-touch-icon.png")
     og = Image.new("RGBA", (1200, 630), (255, 255, 255, 255))

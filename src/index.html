@@ -10,27 +10,29 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="WSLSA Degree Explorer">
 <meta property="og:description" content="Plan your WSU law degree session by session: pick majors and LLB Alternates, check campus and prerequisite warnings, and save your plan as a PDF.">
-<meta property="og:url" content="@@SITE_URL@@/">
-<meta property="og:image" content="@@SITE_URL@@/og-image.png">
-<meta property="og:image:alt" content="Western Sydney Law Students' Association logo">
-<meta name="twitter:card" content="summary_large_image">
+<!-- the explorer's page on the WSLSA website, which a copy opened as a file links to. The copy on GitHub Pages is given its own address
+     here when it is published, with a picture for link previews and an icon for a phone's home screen (see pages.yml) -->
+<meta property="og:url" content="https://wslsa.com.au/public/pages/degree-explorer">
 <link rel="icon" type="image/png" sizes="64x64" href="@@FAVICON@@">
-<link rel="apple-touch-icon" href="@@TOUCH_ICON@@">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<!-- the fonts never hold up the page: it is drawn at once in the fonts on the device and takes these when they arrive -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&text=Western%20Sydney&display=swap" media="print" onload="this.media='all'">
+<!-- The fonts never hold up the page: it is drawn at once in the fonts on the device and takes these when they arrive. On a first
+     visit they are only fetched once the plan is on the screen (takeFonts in app.js), as their file is a third of the size of the
+     page and would slow it down. A later visit has them stored, and takes them from the start -->
+<script>try{if(localStorage.getItem('wslsa-2027-pathway-explorer:v1'))document.documentElement.className='takes-fonts'}catch(e){}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap" media="print" onload="if(document.documentElement.className)this.media='all'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&text=Western%20Sydney&display=swap" media="print" onload="if(document.documentElement.className)this.media='all'">
 <style>
 /*@@STYLES@@*/
 </style>
 <style>
 /*@@PRINT_STYLES@@*/
 </style>
-<style>:root { --crest-img: url("@@CREST@@"); }</style>
+<style>:root { --crest-img: url("@@CREST_SMALL@@"); }</style>
+<noscript><style>.loading span, .loading::after { display: none; }</style></noscript>
 <style id="page-size">@page { size: A4 portrait; margin: 10mm; }</style>
 </head>
-<body>
+<body class="is-loading" data-page="plan">
 <div class="app" id="app">
   <a class="skip-link" href="#main" data-action="skip">Skip to your plan</a>
   <header class="topbar">
@@ -57,9 +59,9 @@
             <button type="button" class="tbtn pop-item" data-action="tour-start" title="A short guided tour of how to map your degree">Guided tour</button>
             <button type="button" class="tbtn pop-item" data-action="export-open" title="Choose the PDF type, orientation and LLB Alternate filters, with a live A4 preview">PDF options</button>
             <button type="button" class="tbtn pop-item" data-action="backup-save" title="Save your whole plan to a file on this device">Download backup (.json)</button>
-            <a class="tbtn pop-item top-link" href="https://www.westernsydney.edu.au/students/academic-calendar/2027-academic-year-dateline" target="_blank" rel="noopener" title="Western Sydney University's semester and session dates">Semester and session dates ↗</a>
-            <a class="tbtn pop-item top-link" href="https://www.westernsydney.edu.au/future/study/application-pathways/the-college/modular-learning/coaches-and-advisors" target="_blank" rel="noopener" title="Student Success Coaches and Academic Learning Advisors at Western Sydney University The College">Success Coaches ↗</a>
-            <a class="tbtn pop-item top-link" href="https://wslsa.com.au/" target="_blank" rel="noopener">wslsa.com.au ↗</a>
+            <a class="tbtn pop-item top-link" href="https://www.westernsydney.edu.au/students/academic-calendar/2027-academic-year-dateline" target="_blank" rel="noopener" title="Western Sydney University's semester and session dates">Semester and session dates&nbsp;<svg class="i-out" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8l6-6M3.2 2H8v4.8"/></svg></a>
+            <a class="tbtn pop-item top-link" href="https://www.westernsydney.edu.au/future/study/application-pathways/the-college/modular-learning/coaches-and-advisors" target="_blank" rel="noopener" title="Student Success Coaches and Academic Learning Advisors at Western Sydney University The College">Success Coaches&nbsp;<svg class="i-out" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8l6-6M3.2 2H8v4.8"/></svg></a>
+            <a class="tbtn pop-item top-link" href="https://wslsa.com.au/" target="_blank" rel="noopener">wslsa.com.au&nbsp;<svg class="i-out" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8l6-6M3.2 2H8v4.8"/></svg></a>
             <button type="button" class="tbtn pop-item top-quiet" data-action="reset" title="Clear choices and progress for this pathway">Reset plan</button>
           </div>
         </div>
@@ -75,6 +77,17 @@
       <div class="wrap cover-in">
         <div class="cover-main" id="cover-main">
           <div class="cover-title"><h1 id="hero-title">WSLSA Degree Explorer</h1><div id="dock-degree"></div></div>
+          <p class="loading" id="loading"><span>Loading your plan</span><noscript>The explorer needs JavaScript, which is switched off in this browser. Please switch it on and reload the page.</noscript></p>
+          <script>
+          // What to say when the plan does not come, in words that every browser can run: a lost connection leaves half a page,
+          // and an old browser cannot run the explorer
+          function noPlan(words) {
+            if (window.WSLSA) return;
+            document.body.className = 'is-loading is-stuck';
+            document.getElementById('loading').innerHTML = words;
+          }
+          setTimeout(function () { noPlan('This is taking longer than it should. Please check your connection, and reload the page if your plan does not appear.'); }, 20000);
+          </script>
           <div class="dock" id="dock" role="group" aria-label="Your major, Handbook, load and campus"></div>
           <div class="hero-meta" id="hero-meta"></div>
         </div>
@@ -82,7 +95,7 @@
           <span class="crest-rev hero-crest" aria-hidden="true"></span>
           <div class="progress" id="progress-box"></div>
         </div>
-        <p class="hero-note">This is your own plan, customised by you with a resource created by WSLSA. It is not endorsed by the School of Law of Western Sydney University. If you get stuck, lodge a <a class="hero-link" href="https://wsu.service-now.com/external?id=del_esm_sc_cat_item&amp;sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&amp;sysparm_category=6ad3e49ddbcb58904f58e4340596192a" target="_blank" rel="noopener" title="Select Student, log in with your usual WSU login, then fill out the form with your enquiry in detail">WesternNow</a> ticket or contact your Academic Program Advisor. <b>Started before 2027?</b> The School of Law advises choosing the 2026 Handbook: <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card">read its advice</button>.</p>
+        <p class="hero-note">This is your own plan, customised by you with a resource created by WSLSA. It is not endorsed by the School of Law of Western Sydney University. If you get stuck planning your degree, lodge a <a class="hero-link" href="https://wsu.service-now.com/external?id=del_esm_sc_cat_item&amp;sys_id=11f6cf5a2b6b83105897f4b9d891bfe2&amp;sysparm_category=6ad3e49ddbcb58904f58e4340596192a" target="_blank" rel="noopener" title="Select Student, log in with your usual WSU login, then fill out the form with your enquiry in detail">WesternNow</a> ticket or contact your Academic Program Advisor. <b>Started before 2027?</b> The School of Law advises choosing the 2026 Handbook: <button type="button" class="hero-link" data-action="enq-open" aria-controls="enq-card">read its advice</button>.</p>
       </div>
     </section>
 
@@ -179,5 +192,8 @@
 <script>
 /*@@APP@@*/
 </script>
+<script>noPlan('The explorer could not start. Please reload the page, and if that does not help, open it in an up-to-date version of Chrome, Edge, Firefox or Safari.');</script>
+<!-- the crest at its full size, for the large marks and the PDF. It comes last, as the plan does not wait for it -->
+<style>.cover-mark, .foot-watermark, .pd-crest { --crest-img: url("@@CREST@@"); }</style>
 </body>
 </html>

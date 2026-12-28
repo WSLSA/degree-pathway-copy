@@ -32,6 +32,16 @@
   const westernNow = (label) => '<a href="' + esc(WESTERN_NOW) + '" target="_blank" rel="noopener" title="' + WESTERN_NOW_HOW + '">' + (label || 'WesternNow') + '</a>';
   // where a student reports a fault or a wrong subject: the site's issue forms on GitHub
   const REPORT_URL = 'https://github.com/WSLSA/degree-pathway-copy/issues/new/choose';
+  // On the WSLSA website the explorer sits in a frame under the menu, on a page of its own (see src/website-page.html). A plan link
+  // arrives at that page and leads to it, so the address to read, tidy and give out is the page's, and so is the history of the tab.
+  const HOST = (function () {
+    try { if (location.protocol === 'about:' && window.parent.location.href) return window.parent; } catch (e) { /* framed by another site */ }
+    return window;
+  })();
+  // Few fonts have these symbols, and a browser that has to look through every font on the device for one draws the whole
+  // page later for it, so they are drawn as shapes.
+  const OUT = '<svg class="i-out" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 8l6-6M3.2 2H8v4.8"/></svg>'; // opens in a new tab, or on another page
+  const turnArrow = (cls) => '<svg class="' + cls + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5L4 9.5 8.5 14M4.5 9.5H15a5 5 0 0 1 0 10h-4"/></svg>';
   const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform || '') ? 'Cmd' : 'Ctrl';
   const UNDO_KEYS = MOD_KEY + '+Z';
   const REDO_KEYS = MOD_KEY === 'Cmd' ? 'Cmd+Shift+Z' : 'Ctrl+Y';
@@ -90,8 +100,14 @@
   const DEG = {};
   const GLOBAL_BY_CODE = {}; // every subject in the data, across all degrees
   const DEGREES = RAW.degrees.map(function (d) {
-    d.catalogue = d.catalogue.map(function (r) {
-      return { component: r[0], level: r[1], code: r[2], title: r[3], autumn: r[4], spring: r[5], cp: r[6], source: r[7] };
+    // each subject is in the data once, and a catalogue points to its own by number, one run of them for each component
+    const runs = d.catalogue;
+    d.catalogue = [];
+    runs.forEach(function (run) {
+      run[1].forEach(function (i) {
+        const r = RAW.subjects[i];
+        d.catalogue.push({ component: run[0], level: r[0], code: r[1], title: r[2], autumn: r[3], spring: r[4], cp: r[5], source: r[6] });
+      });
     });
     d.byCode = {};
     d.byComp = {};
@@ -112,21 +128,28 @@
 
   const PATH = {};
   Object.keys(RAW.pathways).forEach(function (key) {
-    PATH[key] = RAW.pathways[key].map(function (r) {
+    PATH[key] = RAW.pathways[key].map(function (p) {
+      const at = p[0]; // where it is shown: 2S3 is Year 2 Spring, third
+      const r = RAW.rows[p[1]];
       return {
-        year: r[0], session: r[1] === 'A' ? 'Autumn' : 'Spring', slot: r[2], code: r[3], title: r[4], type: r[5],
-        offered: r[6], cp: r[7], notes: r[8], kind: r[9], pool: r[10] || null,
-        options: r[11] ? r[11].map(function (o) { return { code: o[0], title: o[1], tbcFlag: o[2] }; }) : null,
+        year: +at.charAt(0), session: at.charAt(1) === 'A' ? 'Autumn' : 'Spring', slot: +at.slice(2), code: r[0], title: r[1], type: r[2],
+        offered: r[3], cp: r[4], notes: r[5], kind: r[6], pool: r[7] || null,
+        options: r[8] ? r[8].map(function (o) { return { code: o[0], title: o[1], tbcFlag: o[2] }; }) : null,
         // a row keeps the id of its first place, wherever the recommended order now has it, so that choices, ticks and links
         // stay with their subject
-        id: r[12],
+        id: p[2] || at,
       };
     });
   });
 
   // Additional WSU subjects from the subject list: selectable in elective slots ("any WSU subject") and
   // searchable in the catalogue. The list has codes and titles only, with no session, campus or CP data.
-  const EXTRA = (RAW.extra || []).map(function (r) { return { code: r[0], title: r[1], level: 'Level ' + r[0].charAt(5), lv: +r[0].charAt(5), list: true }; });
+  const EXTRA = [];
+  Object.keys(RAW.extra).forEach(function (area) {
+    RAW.extra[area].split('|').forEach(function (x) {
+      EXTRA.push({ code: area + ' ' + x.slice(0, 4), title: x.slice(4), level: 'Level ' + x.charAt(0), lv: +x.charAt(0), list: true });
+    });
+  });
   const EXTRA_BY_CODE = {};
   EXTRA.forEach(function (e) { EXTRA_BY_CODE[e.code] = e; });
   // pre-2027 subjects take their proper titles, as the subject list gives one of them with its code repeated
@@ -923,7 +946,7 @@
   // reload keeps any changes made after opening it.
   // Returns null when there is no link, otherwise whether the link opened.
   function applyHash() {
-    const h = location.hash || '';
+    const h = HOST.location.hash || '';
     if (h.length < 2) return null;
     let ok = false;
     try {
@@ -934,7 +957,7 @@
         ok = applyLink(text != null ? text : h.slice(1)); // readable links from before codes still open
       }
     } catch (e) { /* a damaged link opens the saved plan instead */ }
-    try { history.replaceState(null, '', location.pathname + ownQuery()); } catch (e) { /* file:// in some browsers */ }
+    try { HOST.history.replaceState(HOST === window ? null : { page: ui.page || 'plan' }, '', HOST.location.pathname + ownQuery()); } catch (e) { /* file:// in some browsers */ }
     return ok;
   }
   const LINK_FAILED = 'That plan link is incomplete or damaged, so your saved plan is shown instead.';
@@ -942,13 +965,14 @@
   // plan link made here, and a student sent here by one is as new as any other.
   const TRACKING = /^(utm_\w+|fbclid|gclid|dclid|msclkid|ttclid|twclid|igsh|igshid|li_fat_id|mc_[ce]id|_hs\w+|_gl)(=|$)/i;
   function ownQuery() {
-    const kept = location.search.slice(1).split('&').filter(function (p) { return p && !TRACKING.test(p); }).join('&');
+    const kept = HOST.location.search.slice(1).split('&').filter(function (p) { return p && !TRACKING.test(p); }).join('&');
     return kept ? '?' + kept : '';
   }
-  // A copy of the page opened as a file links to the site, as its own address is a folder on one computer.
+  // A copy opened as a file links to the explorer's page on the WSLSA website, which the head of the page gives, as its own address
+  // is a folder on one computer. The website answers to an address at TidyHQ as well, and that one is not for giving out.
   function pageUrl() {
-    const site = document.querySelector('meta[property="og:url"]');
-    return location.protocol === 'file:' && site && /^https?:/.test(site.content) ? site.content : location.href.split(/[?#]/)[0] + ownQuery();
+    if (!/^https?:$/.test(HOST.location.protocol)) return document.querySelector('meta[property="og:url"]').content;
+    return HOST.location.href.split(/[?#]/)[0].replace(/^https?:\/\/[\w-]+\.tidyhq\.com(?=\/)/, 'https://wslsa.com.au') + ownQuery();
   }
   function planUrl() { return pageUrl() + '#' + scrambleLink(encodeLink()); }
 
@@ -2022,7 +2046,7 @@
     return '<span class="hero-pill hp-cp" title="Credit points the degree requires"><span class="num">' + ctx.deg.cp + '</span> CP</span>' +
       '<span class="hero-pill hp-finish" title="' + esc(began + (f.span ? ' · ' + f.span + ' is ' + fmt(f.years) + (f.years === 1 ? ' year' : ' years') + ', counting the first and last sessions' : '')) + '">Finish ' + esc(f.at) + (f.how ? ' <small>· ' + esc(f.how) + '</small>' : '') + '</span>' +
       stagePill(ctx) +
-      '<a class="hero-pill hp-link" href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">' + (ctx.custom && !ctx.tdeg ? 'WSU Handbook ↗' : '2027 Handbook ↗') + '</a>';
+      '<a class="hero-pill hp-link" href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">' + (ctx.custom && !ctx.tdeg ? 'WSU Handbook' : '2027 Handbook') + OUT + '</a>';
   }
   function renderHero(ctx) {
     const d = ctx.deg;
@@ -2431,7 +2455,7 @@
     }
     if (r.tbc.length) {
       sec('risk-tbc', '2027 sessions TBC',
-        '<p>These subjects are placed in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook ↗</a> closer to enrolment.</p>' +
+        '<p>These subjects are placed in the session shown, but WSU has not published their 2027 offering yet. Check the <a href="' + esc(ctx.deg.handbook) + '" target="_blank" rel="noopener">2027 Handbook&nbsp;' + OUT + '</a> closer to enrolment.</p>' +
         chips('tbc', function (s) { return chip(s, where(s) + (s.chosen ? ' · your choice' : ''), true); }));
     }
     const checks = group('summer', 'Summer subjects', 'Only Autumn and Spring sessions are listed here, so confirm in the Handbook that each subject runs in Summer and where. For help planning Summer study, lodge a ' + westernNow() + ' ticket with the School of Law.', inPlace) +
@@ -2634,7 +2658,7 @@
     out.push(moveSelect(s));
     if (!pt) out.push(typeSelect(s, ctx));
     if (picked && s.code && hasChain(s.code, ctx)) out.push(tool('xray', 'Chain', 'Show what this subject depends on and unlocks', 'chain-btn', ' aria-pressed="' + (ui.xrayPin === s.id) + '"'));
-    if (picked && !s.done && s.code && !pt) out.push(tool('defer', 'Defer ↷', 'Move to the next session it runs in, and move any subject that needs it' + (ctx.custom ? '' : ', in your edited copy of this pathway'), 'defer-btn', ' aria-label="Defer ' + esc(s.code) + ' to its next offered session"'));
+    if (picked && !s.done && s.code && !pt) out.push(tool('defer', 'Defer', 'Move to the next session it runs in, and move any subject that needs it' + (ctx.custom ? '' : ', in your edited copy of this pathway'), 'defer-btn', ' aria-label="Defer ' + esc(s.code) + ' to its next offered session"'));
     if (!pt) out.push(tool('cremove', '<span class="tl">Remove </span>×', 'Remove ' + name + ' from your plan', 'rm-btn', ' aria-label="Remove ' + esc(name) + ' from your plan"'));
     return out.join('');
   }
@@ -3105,10 +3129,31 @@
     if (ui.tab === 'catalogue') {
       renderCatalogueRows(ctx);
       const again = $('#cat-results .table-scroll');
-      if (keep && again) { again.scrollTop = keep[0]; again.scrollLeft = keep[1]; }
+      if (keep && again) {
+        if (keep[0]) addCatRows(true);
+        again.scrollTop = keep[0];
+        again.scrollLeft = keep[1];
+      }
     }
   }
 
+  // Only the first screenful of the catalogue is drawn with the page, as that is all there is to see at first, and the rest
+  // follows a piece at a time right after it. The columns have set widths, so nothing moves as it arrives.
+  const CAT_ROWS = 30;
+  let catRest = null; // the rows still to come: { body, rows, line, at }
+  function catSoon(r) {
+    requestAnimationFrame(function () { setTimeout(function () { if (catRest === r) addCatRows(); }, 0); });
+  }
+  function addCatRows(all) {
+    const r = catRest;
+    if (!r || !r.body.isConnected) return;
+    const end = all ? r.rows.length : r.at + CAT_ROWS * 2;
+    r.body.insertAdjacentHTML('beforeend', r.rows.slice(r.at, end).map(r.line).join(''));
+    r.at = end;
+    if (end < r.rows.length) { catSoon(r); return; }
+    catRest = null;
+    r.body.closest('.table-scroll').removeAttribute('aria-busy');
+  }
   function renderCatalogueRows(ctx) {
     const d = ctx.deg;
     const q = normQ(ui.cat.q);
@@ -3131,21 +3176,32 @@
     else if (extraHits.length > extraLimit) note = ' · showing the first ' + extraLimit + ' WSU subject list matches; refine the search to narrow them';
     else if (!wantExtra && EXTRA.length && !ui.cat.comp && !ui.cat.area) note =' · search to include ' + EXTRA.length.toLocaleString('en-AU') + ' more subjects from the WSU subject list';
     $('#cat-results').innerHTML = '<p class="cat-count">' + (onlyExtra ? extraHits.length.toLocaleString('en-AU') + ' of ' + EXTRA.length.toLocaleString('en-AU') + ' WSU subject list subjects' : rows.length + ' of ' + d.catalogue.length + ' degree subjects' + (extraHits.length ? ' + ' + extraHits.length.toLocaleString('en-AU') + ' from the WSU subject list' : '')) + note + '</p>' +
-      '<div class="table-scroll" tabindex="0" role="region" aria-label="Subject catalogue results"><table class="cat"><thead><tr><th>Code</th><th>Title</th><th>Component</th><th>Level</th><th>Autumn</th><th>Spring</th><th>CP</th><th>Data source</th><th class="c-plan">Your plan</th></tr></thead><tbody>' +
-      rows.map(function (c) {
-        const inPlan = !!ctx.used[c.code];
+      '<div class="table-scroll" tabindex="0" role="region" aria-label="Subject catalogue results"><table class="cat"><colgroup>' + '<col>'.repeat(9) + '</colgroup><thead><tr><th>Code</th><th>Title</th><th>Component</th><th>Level</th><th>Autumn</th><th>Spring</th><th>CP</th><th>Data source</th><th class="c-plan">Your plan</th></tr></thead><tbody></tbody></table></div>';
+    const all = rows.concat(extraHits.slice(0, extraLimit));
+    if (!all.length) {
+      catRest = null;
+      $('#cat-results .table-scroll').outerHTML = '<div class="pick-empty">No subjects match these filters. <button type="button" class="linkish" data-action="cat-reset">Clear filters</button></div>';
+      return;
+    }
+    const line = function (c) {
+      const inPlan = !!ctx.used[c.code];
+      if (!c.list) {
         return '<tr class="' + (inPlan ? 'in-plan' : '') + '"><td class="c-code" translate="no">' + hlCode(c.code, q) + '</td><td>' + hl(c.title, q) + areaTags(c.code) + '</td><td class="c-comp">' + esc(c.component) + '</td><td class="small">' + esc(c.level) + '</td><td>' + cell(c.autumn) + '</td><td>' + cell(c.spring) + '</td><td class="small mono">' + c.cp + '</td><td class="small muted">' + esc(c.source) + '</td>' + planCell(ctx, c.code) + '</tr>';
-      }).join('') +
-      extraHits.slice(0, extraLimit).map(function (e) {
-        const inPlan = !!ctx.used[e.code];
-        return '<tr class="extra' + (inPlan ? ' in-plan' : '') + '"><td class="c-code" translate="no">' + hlCode(e.code, q) + '</td><td>' + hl(e.title, q) + '</td><td class="c-comp">WSU subject list (any-subject electives)</td><td class="small">' + e.level + '</td><td colspan="2" class="small muted">Check the 2027 Handbook</td><td class="small muted">—</td><td class="small muted">Subject list</td>' + planCell(ctx, e.code) + '</tr>';
-      }).join('') + '</tbody></table></div>';
-    if (!rows.length && !extraHits.length) $('#cat-results .table-scroll').outerHTML = '<div class="pick-empty">No subjects match these filters. <button type="button" class="linkish" data-action="cat-reset">Clear filters</button></div>';
+      }
+      return '<tr class="extra' + (inPlan ? ' in-plan' : '') + '"><td class="c-code" translate="no">' + hlCode(c.code, q) + '</td><td>' + hl(c.title, q) + '</td><td class="c-comp">WSU subject list (any-subject electives)</td><td class="small">' + c.level + '</td><td colspan="2" class="small muted">Check the 2027 Handbook</td><td class="small muted">—</td><td class="small muted">Subject list</td>' + planCell(ctx, c.code) + '</tr>';
+    };
+    const body = $('#cat-results tbody');
+    body.innerHTML = all.slice(0, CAT_ROWS).map(line).join('');
+    catRest = all.length > CAT_ROWS ? { body: body, rows: all, line: line, at: CAT_ROWS } : null;
+    if (catRest) {
+      $('#cat-results .table-scroll').setAttribute('aria-busy', 'true');
+      catSoon(catRest);
+    }
   }
 
   function disclaimerText() {
     return ['This is a student\'s own plan, customised by them with the WSLSA Degree Explorer, a resource created by the Western Sydney Law Students\' Association (WSLSA). The explorer and the plans made with it are not endorsed by the School of Law of Western Sydney University, and are not official University sequences. The pathway a plan starts from places each subject in a session it is offered in, after its prerequisites, and is there to be changed. Source: Western Sydney University Student Handbook 2027.',
-      'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck, lodge a WesternNow ticket with the School of Law (select Student, log in with your usual WSU login and fill out the form with your enquiry in detail) or contact your Academic Program Advisor.',
+      'Confirm enrolment decisions, prerequisites and any flagged gaps with your Academic Program Advisor. If you get stuck planning your degree, lodge a WesternNow ticket with the School of Law (select Student, log in with your usual WSU login and fill out the form with your enquiry in detail) or contact your Academic Program Advisor.',
       'If you started your degree before 2027, plan your 2027 subjects with the 2026 Handbook, which reflects the curriculum for your course.'].join(' ');
   }
   function disclaimerHTML() { return esc(disclaimerText()).replace('WesternNow', westernNow()); }
@@ -3190,7 +3246,7 @@
         return '<button type="button" class="chip" data-action="enq-topic" data-topic="' + t.id + '" aria-pressed="' + (t.id === ui.enqTopic) + '">' + esc(t.label) + '</button>';
       }).join('') + '</div>' +
       '<h3>Details for the form</h3><dl class="enq-context" id="enq-context"></dl>' +
-      '<p class="enq-to">You customise your own plan here with a resource created by WSLSA, and it is not endorsed by the School of Law of Western Sydney University. If you get stuck, lodge a ' + westernNow() + ' ticket with the School of Law or contact your Academic Program Advisor.</p>' +
+      '<p class="enq-to">You customise your own plan here with a resource created by WSLSA, and it is not endorsed by the School of Law of Western Sydney University. If you get stuck planning your degree, lodge a ' + westernNow() + ' ticket with the School of Law or contact your Academic Program Advisor.</p>' +
       '<div class="enq-actions"><a class="tbtn tbtn-primary" id="enq-ticket" href="' + esc(WESTERN_NOW) + '" target="_blank" rel="noopener">Open a WesternNow ticket →</a>' +
       '<button type="button" class="tbtn tbtn-outline" data-action="enq-copy" title="Your question, your degree and a link to your plan, to paste into the form">Copy my details</button>' +
       '<button type="button" class="tbtn tbtn-outline" data-action="print" title="Save your plan as a PDF, to keep or to add to your enquiry">Save plan as PDF</button></div></div>';
@@ -3255,7 +3311,7 @@
     { title: 'Key facts and progress', text: 'The credit points your degree requires, when you are on track to finish and the official 2027 Handbook are here, and the bar counts the credit points you have ticked off.', targets: ['#hero-meta', '#progress-box'], top: true },
     { title: 'Your degree on a shelf', text: 'Every subject is a book. Its colour is what it counts as, and it fills in once you have completed it. Press a book to go to that subject, or press a year or session on the shelf edge, which stays on screen as you scroll. The meters above pick out one kind of subject. The bar on top folds the whole shelf away and drops it down again.', targets: ['#shelf'] },
     { title: 'Next to enrol', text: 'This is your next session. Copy codes gives you the subject codes for MySR and Export .ics saves a calendar reminder. Already studying? Import my progress rebuilds your plan from a PDF, and Tick off from my results ticks subjects from text you paste.', targets: ['.desk'] },
-    { title: 'Plan tools', text: 'Undo and Redo step through your changes (' + UNDO_KEYS + ' and ' + REDO_KEYS + '). Re-Pace / switch load changes your load for the rest of your degree, with a Leave of Absence, a Spring start and Fast-Track. Plan tools holds Auto-fill, Pin snapshot, a degree transfer and your own custom plan.', targets: ['#section-tools'] },
+    { title: 'Plan tools', text: 'Undo and Redo step through your changes (' + UNDO_KEYS + ' and ' + REDO_KEYS + '). Re-Pace / switch load changes your load for the rest of your degree, with a Leave of Absence, a Spring start and Fast-Track. Plan tools holds the Move subjects panel, Pin snapshot, a degree transfer and your own custom plan.', targets: ['#section-tools'] },
     { title: 'Your subjects', text: 'Tick a subject when you pass it. Press a subject for its tools: Change swaps it, Move to sends it to any session, Chain shows what it depends on and unlocks, Defer moves it to the next session it runs in, and Remove takes it out. Open slots let you pick an LLB Alternate, and you can drag one subject onto another to swap them.', targets: ['#grid .subj'], fallback: '#grid' },
     { title: 'Checks', page: 'checks', text: 'This page checks your plan for you: subjects whose 2027 sessions are not published yet (TBC), subjects that do not run at your campus, and prerequisite notes.', targets: ['#advisory .sheet-head'], top: true },
     { title: 'Subjects and Degree', page: 'subjects', text: 'Every subject your degree lists is here, and + Assign puts one straight into an open slot in your plan. The Degree page holds the credit breakdown, admission, accreditation and exit awards.', targets: ['#details .sheet-head'], top: true },
@@ -3422,7 +3478,7 @@
   }
   // read before the first render, which saves a plan: anything already here means this is not a first visit
   function tourMayAsk() {
-    if (ownQuery() || location.hash.length > 1) return false;
+    if (ownQuery() || HOST.location.hash.length > 1) return false;
     try { return localStorage.getItem(STORE_KEY) === null && localStorage.getItem(TOUR_KEY) === null; } catch (e) { return false; }
   }
 
@@ -4812,6 +4868,15 @@
       card.style.setProperty('--my', Math.round(e.clientY - r.top) + 'px');
     });
   }, { passive: true });
+  // a campus tooltip opens to the side of its pill that has more room, as one that ran off the screen would widen the page
+  function tipSide(ev) {
+    const pill = ev.target.closest && ev.target.closest('.pill[data-tip]');
+    if (!pill) return;
+    const r = pill.getBoundingClientRect();
+    pill.classList.toggle('tip-right', document.documentElement.clientWidth - r.left > r.right);
+  }
+  document.addEventListener('pointerover', tipSide);
+  document.addEventListener('focusin', tipSide);
   document.addEventListener('pointerover', xrayPointer);
   document.addEventListener('pointermove', xrayPointer, { passive: true });
   window.addEventListener('scroll', function () {
@@ -5974,8 +6039,8 @@
     syncHistoryButtons();
   }
   function historyButtons() {
-    return '<button type="button" class="tbtn tbtn-history" data-action="undo" aria-label="Undo" disabled><span aria-hidden="true">↶</span><span class="tl">Undo</span></button>' +
-      '<button type="button" class="tbtn tbtn-history" data-action="redo" aria-label="Redo" disabled><span aria-hidden="true">↷</span><span class="tl">Redo</span></button>';
+    return '<button type="button" class="tbtn tbtn-history" data-action="undo" aria-label="Undo" disabled>' + turnArrow('i-turn') + '<span class="tl">Undo</span></button>' +
+      '<button type="button" class="tbtn tbtn-history" data-action="redo" aria-label="Redo" disabled>' + turnArrow('i-turn i-redo') + '<span class="tl">Redo</span></button>';
   }
   function syncHistoryButtons() {
     const set = function (action, entry, word, keys) {
@@ -6244,7 +6309,7 @@
     const ids = ctx.used[code];
     if (!ids) return '<td class="c-plan"><button type="button" class="assign-btn" data-action="assign-open" data-code="' + esc(code) + '" aria-label="Assign ' + esc(code) + ' to your plan">+ Assign</button></td>';
     const s = ctx.byId[ids[0]];
-    return '<td class="c-plan"><button type="button" class="plan-badge" data-action="cat-jump" data-slot="' + s.id + '" data-code="' + esc(code) + '" title="Go to ' + esc(code) + ' in ' + shownWhere(ctx, s) + (s.done ? ', completed' : '') + '">In Plan (Y' + shownYear(ctx, s) + SESS_SHORT[s.session] + ') ↗</button></td>';
+    return '<td class="c-plan"><button type="button" class="plan-badge" data-action="cat-jump" data-slot="' + s.id + '" data-code="' + esc(code) + '" title="Go to ' + esc(code) + ' in ' + shownWhere(ctx, s) + (s.done ? ', completed' : '') + '">In Plan (Y' + shownYear(ctx, s) + SESS_SHORT[s.session] + ')&nbsp;' + OUT + '</button></td>';
   }
   // whether a subject runs in the session of the slot on offer
   function assignOffer(ctx, code, s) {
@@ -6326,6 +6391,7 @@
     focusBack = null;
     closeModal(true);
     render();
+    addCatRows(true);
     const badge = document.querySelector('#cat-results .plan-badge[data-code="' + code + '"]');
     if (badge) {
       badge.focus({ preventScroll: true });
@@ -8313,7 +8379,7 @@
     if (page === ui.page) return false;
     dropShelfAway();
     if (ui.page) ui.left[ui.page] = window.scrollY;
-    if (remember) history.pushState({ page: page }, '');
+    if (remember) HOST.history.pushState({ page: page }, '');
     ui.page = page;
     document.body.dataset.page = page;
     document.querySelectorAll('[data-on]').forEach(function (el) { el.hidden = el.dataset.on.split(' ').indexOf(page) < 0; });
@@ -8333,9 +8399,17 @@
       window.scrollTo(0, at == null ? ui.left[page] || 0 : at);
     });
   }
-  window.addEventListener('popstate', function (ev) {
+  HOST.addEventListener('popstate', function (ev) {
+    // opening a menu of the WSLSA website adds a step to the history as well, which is not one of the explorer's
+    if (HOST !== window && !(ev.state && ev.state.page)) return;
     const page = ev.state && ev.state.page || 'plan';
-    if (page !== ui.page && lastCtx) { showPage(page); window.scrollTo(0, ui.left[page] || 0); }
+    if (page === ui.page || !lastCtx) return;
+    // a window belongs to the page it was opened on
+    if (ui.tour) endTour();
+    if (ui.modal) closeModal(true);
+    setTopMenu(false);
+    showPage(page);
+    window.scrollTo(0, ui.left[page] || 0);
   });
   // Once the page is scrolled the shelf slides up under the masthead until only its edge, with the years on it, is left:
   // --shelf-hide is how much of it goes, and --edge-h what stays.
@@ -8491,6 +8565,7 @@
       }
       case 'cat-back': {
         showPage('subjects', true);
+        addCatRows(true);
         const row = document.querySelector('#cat-results [data-action="cat-jump"][data-slot="' + ui.catBack + '"]');
         $('#toast').classList.remove('show');
         if (row) {
@@ -8776,7 +8851,7 @@
         break;
       }
       // the address changing opens the plan in it, as a link does, and Undo goes back
-      case 'own-plan': location.hash = el.dataset.hash; break;
+      case 'own-plan': HOST.location.hash = el.dataset.hash; break;
       case 'progress-reset':
         ui.progressFiles = [];
         ui.progress = null;
@@ -9138,6 +9213,67 @@ ui.tab = ui.degreeTab = 'pre2027';
     } else if (t.id === 'cu-title') { delete t.dataset.auto; }
   });
 
+  // Esc puts away one thing at a time, from the front: a menu, a window, then what stands over the plan or marks it
+  function putAway(el) {
+    if ($('#top-actions').classList.contains('is-open')) { setTopMenu(false); $('.top-menu-btn').focus(); return; }
+    const pop = document.querySelector('.pop-menu:not([hidden])');
+    if (pop) {
+      const button = pop.previousElementSibling;
+      closePops();
+      button.focus();
+      return;
+    }
+    if (ui.modal) { closeModal(); return; }
+    if (dropShelfAway(true)) return;
+    if (ui.enqOpen) {
+      const inside = el.closest && el.closest('#enquiry-box');
+      setEnquiryOpen(false);
+      if (inside) $('.enq-pill').focus();
+      return;
+    }
+    if (el.id === 'grid-q') {
+      if (el.value) clearGridFilter(); else el.blur();
+      return;
+    }
+    if (ui.moverPick) { setMoverPick(''); return; }
+    if (ui.mover && (!moverWide.matches || (el.closest && el.closest('#mover')))) { setMover(false); return; }
+    if (ui.xrayPin) { ui.xrayPin = ''; ui.xrayHover = ''; xrayClear(); return; }
+    if (ui.trackKey) { ui.trackKey = ''; applyTrack(); return; }
+    if (el.id === 'cat-q' && el.value) { el.value = ''; ui.cat.q = ''; renderCatalogueRows(lastCtx); return; }
+    xrayClear();
+  }
+  // On a phone the Back button does the same for whatever covers the plan, where the browser passes it on, as leaving the site
+  // is not what a student who presses it with a window open is after. The page is only left once nothing is open.
+  const mindsBack = !!window.CloseWatcher && window.matchMedia('(pointer: coarse)').matches;
+  let backWatch = null;
+  function coversPlan() {
+    return !!(ui.tour || ui.modal || ui.enqOpen || (ui.mover && !moverWide.matches) ||
+      document.querySelector('#top-actions.is-open, .pop-menu:not([hidden]), #shelf.is-drop:not(.is-shut)'));
+  }
+  function dropBackWatch() {
+    if (backWatch) backWatch.destroy();
+    backWatch = null;
+  }
+  function watchBack() {
+    if (!coversPlan()) { dropBackWatch(); return; }
+    if (backWatch) return;
+    backWatch = new window.CloseWatcher();
+    backWatch.onclose = function () {
+      backWatch = null;
+      if (ui.tour) endTour(); else putAway(document.activeElement || document.body);
+      setTimeout(watchBack, 0);
+    };
+  }
+  if (mindsBack) {
+    ['click', 'change', 'keydown', 'popstate'].forEach(function (type) {
+      (type === 'popstate' ? HOST : window).addEventListener(type, function (ev) {
+        // Esc on a keyboard is a request to close as well, and is answered below
+        if (ev.key === 'Escape') dropBackWatch();
+        setTimeout(watchBack, 0);
+      }, true);
+    });
+  }
+
   document.addEventListener('keydown', function (ev) {
     if (ui.tour) { tourKey(ev); return; }
     const el = ev.target;
@@ -9151,35 +9287,7 @@ ui.tab = ui.degreeTab = 'pre2027';
       }
     }
     if (ev.key === 'Enter' && el.id === 'grid-q') { ev.preventDefault(); stepMatch(ev.shiftKey ? -1 : 1); return; }
-    if (ev.key === 'Escape') {
-      if ($('#top-actions').classList.contains('is-open')) { setTopMenu(false); $('.top-menu-btn').focus(); return; }
-      const pop = document.querySelector('.pop-menu:not([hidden])');
-      if (pop) {
-        const button = pop.previousElementSibling;
-        closePops();
-        button.focus();
-        return;
-      }
-      if (ui.modal) { closeModal(); return; }
-      if (dropShelfAway(true)) return;
-      if (ui.enqOpen) {
-        const inside = el.closest && el.closest('#enquiry-box');
-        setEnquiryOpen(false);
-        if (inside) $('.enq-pill').focus();
-        return;
-      }
-      if (el.id === 'grid-q') {
-        if (el.value) clearGridFilter(); else el.blur();
-        return;
-      }
-      if (ui.moverPick) { setMoverPick(''); return; }
-      if (ui.mover && (!moverWide.matches || (el.closest && el.closest('#mover')))) { setMover(false); return; }
-      if (ui.xrayPin) { ui.xrayPin = ''; ui.xrayHover = ''; xrayClear(); return; }
-      if (ui.trackKey) { ui.trackKey = ''; applyTrack(); return; }
-      if (el.id === 'cat-q' && el.value) { el.value = ''; ui.cat.q = ''; renderCatalogueRows(lastCtx); return; }
-      xrayClear();
-      return;
-    }
+    if (ev.key === 'Escape') { putAway(el); return; }
     if (ev.key === 'Tab' && ui.modal) { trapTab(ev); return; }
     if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !typingIn(el) && el.tagName !== 'SELECT') {
       if (ui.modal === 'picker') { ev.preventDefault(); $('#pick-q').focus(); }
@@ -9230,7 +9338,7 @@ ui.tab = ui.degreeTab = 'pre2027';
   window.addEventListener('pageshow', function (ev) { if (ev.persisted) takeOver(); });
 
   // a link opened in a tab that already shows the explorer changes only the hash, without a reload
-  window.addEventListener('hashchange', function () {
+  HOST.addEventListener('hashchange', function () {
     const opened = applyHash();
     if (opened === null) return;
     if (!opened) { toast(LINK_FAILED); return; }
@@ -9248,6 +9356,7 @@ ui.tab = ui.degreeTab = 'pre2027';
   }
 
   // ======================================================================== boot
+  document.body.classList.remove('is-loading');
   const askTour = tourMayAsk();
   state = openStore();
   const opened = applyHash();
@@ -9258,7 +9367,8 @@ ui.tab = ui.degreeTab = 'pre2027';
   $('#grid-q').addEventListener('focus', syncGridBar);
   $('#grid-q').addEventListener('blur', syncGridBar);
   // a reload stays on the page it was on; a shared link, which clears the state, always opens the plan
-  showPage(history.state && history.state.page || 'plan');
+  showPage(HOST.history.state && HOST.history.state.page || 'plan');
+  if (HOST !== window) HOST.history.replaceState({ page: ui.page }, '');
   try { render(); } catch (e) {
     state = setAside();
     render();
@@ -9272,6 +9382,14 @@ ui.tab = ui.degreeTab = 'pre2027';
       document.body.classList.add('has-tour-prompt');
     }, 700);
   }
+
+  // the plan is on the screen, so on a first visit the fonts can come now (see index.html). One whose stylesheet is still on its way
+  // is taken by that link itself
+  function takeFonts() {
+    document.documentElement.classList.add('takes-fonts');
+    document.querySelectorAll('link[media="print"]').forEach(function (l) { if (l.sheet) l.media = 'all'; });
+  }
+  requestAnimationFrame(function () { setTimeout(takeFonts, 0); });
 
   // test hook: lets the automated checks drive the app without relying on UI layout
   window.WSLSA = {

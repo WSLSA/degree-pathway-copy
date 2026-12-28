@@ -14,6 +14,10 @@ const ROOT = path.resolve(__dirname, '..');
 // APP_URL runs it against a published copy, such as the live site, in place of the local build
 const APP = process.env.APP_URL || 'file:///' + path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html').replace(/\\/g, '/');
 const OUT = path.join(ROOT, 'test-results');
+// the explorer's page on the WSLSA website: its code in the narrow column of a page there, under the menu
+const PAGE = 'https://wslsa.com.au/public/pages/degree-explorer';
+const WEBSITE = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Degree Explorer</title></head><body style="margin:0"><nav style="height:70px">WSLSA</nav><main><div style="max-width:900px;margin:0 auto;padding:32px;overflow:auto">' +
+  fs.readFileSync(path.join(ROOT, 'dist', 'wslsa-website-page.txt'), 'utf8') + '</div></main><footer style="height:220px">WSLSA</footer></body></html>';
 const ENGINES = process.argv.slice(2).length ? process.argv.slice(2) : ['chromium', 'webkit', 'firefox'];
 const RESULTS = [
   'Subject Results', '2785 - Bachelor of Accounting/Bachelor of Laws',
@@ -156,10 +160,24 @@ async function walk(browser, engine, device) {
     check(JSON.stringify(await ctx()) === JSON.stringify(before), tag + ': a reload should keep the plan');
     const other = await context.newPage();
     other.on('pageerror', e => errors.push(e.message));
-    await other.goto(link);
+    await other.goto(APP + '#' + link.split('#')[1]);
     await other.waitForFunction(() => !!window.WSLSA && document.querySelectorAll('#grid .subj').length > 0);
     check(await other.evaluate(() => WSLSA.context().doneCP) === before.done, tag + ': a share link should open the same plan');
     await other.close();
+  });
+  await step('opens on the WSLSA website', async () => {
+    const site = await context.newPage();
+    site.on('pageerror', e => errors.push(e.message));
+    await site.route(PAGE + '**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: WEBSITE }));
+    const plan = await page.evaluate(() => ({ text: WSLSA.linkText(), code: WSLSA.planUrl().split('#')[1] }));
+    await site.goto(PAGE + '#' + plan.code);
+    const frame = await (await site.waitForSelector('#wslsa-degree-explorer iframe')).contentFrame();
+    await frame.waitForFunction(() => !!window.WSLSA && document.querySelectorAll('#grid .subj').length > 0);
+    check(await frame.evaluate(() => WSLSA.linkText()) === plan.text && site.url() === PAGE, tag + ': a plan link should open the plan on the WSLSA website, at ' + site.url());
+    check((await frame.evaluate(() => WSLSA.planUrl())).startsWith(PAGE + '#'), tag + ': a plan link made on the WSLSA website should lead back there');
+    const lie = await site.evaluate(() => { const r = document.querySelector('#wslsa-degree-explorer iframe').getBoundingClientRect(); return { left: r.left, top: r.top, under: Math.round(window.innerHeight - r.bottom), sideways: document.documentElement.scrollWidth > window.innerWidth + 1 }; });
+    check(!lie.left && lie.top === 70 && Math.abs(lie.under) < 2 && !lie.sideways, tag + ': the explorer should fill the window under the menu of the website, got ' + JSON.stringify(lie));
+    await site.close();
   });
   await step('dark mode and the PDF', async () => {
     await press('[data-action="theme-toggle"]');

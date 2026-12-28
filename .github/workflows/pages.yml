@@ -126,15 +126,19 @@ jobs:
         id: configure
         if: steps.pages.outputs.enabled == 'true'
 
-      # The page's link-preview tags and printed links point at this site's own address.
+      # The page is built for its place on the WSLSA website. The copy published here is given its own address, and the picture for link
+      # previews and the icon for a phone's home screen, which are files beside it.
       - name: Assemble site
         if: steps.pages.outputs.enabled == 'true'
         env:
           SITE_URL: https://wslsa.github.io/degree-pathway-copy
         run: |
           mkdir -p _site/samples
-          sed "s|@@SITE_URL@@|${SITE_URL%/}|g" dist/wslsa-pathway-explorer.html > _site/index.html
-          if grep -q '@@SITE_URL@@' _site/index.html; then echo "::error::Site address was not filled in"; exit 1; fi
+          TAGS="<meta property=\"og:url\" content=\"$SITE_URL/\">"
+          TAGS+="<meta property=\"og:image\" content=\"$SITE_URL/og-image.png\"><meta property=\"og:image:alt\" content=\"Western Sydney Law Students' Association logo\">"
+          TAGS+="<meta name=\"twitter:card\" content=\"summary_large_image\"><link rel=\"apple-touch-icon\" href=\"$SITE_URL/apple-touch-icon.png\">"
+          sed "s|<meta property=\"og:url\"[^>]*>|$TAGS|" dist/wslsa-pathway-explorer.html > _site/index.html
+          grep -q "og:url\" content=\"$SITE_URL/\"" _site/index.html || { echo "::error::Site address was not filled in"; exit 1; }
           cp samples/*.pdf _site/samples/
           cp src/assets/og-image.png src/assets/apple-touch-icon.png src/assets/favicon.png _site/
           touch _site/.nojekyll

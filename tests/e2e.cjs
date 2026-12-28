@@ -14,6 +14,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
+const zlib = require('zlib');
 const { execSync } = require('child_process');
 const { chromium } = require('playwright');
 
@@ -38,7 +39,7 @@ const TBC_CORE = ['LAWS 2019', 'LAWS 2020', 'LAWS 3099', 'LAWS 3103'];
 
 // The checks are in parts that do not depend on each other. Without --part they all run, side by side, each in its own
 // process and browser, and the results are added up here.
-const PARTS = ['pathways', 'records', 'structure', 'panels', 'planning', 'history', 'views', 'help', 'pace', 'handbook'];
+const PARTS = ['pathways', 'records', 'structure', 'panels', 'planning', 'history', 'views', 'help', 'pace', 'handbook', 'opening', 'website'];
 const onlyPart = (process.argv.slice(2).find(a => /^--part=/.test(a)) || '').slice(7);
 if (!onlyPart) {
   const { spawn } = require('child_process');
@@ -405,12 +406,12 @@ async function renderPdf(page, key, mode, orient, file) {
     const [again, address] = await p2.evaluate(() => { const c = WSLSA.context(); return [[c.key, c.byId['2S2'].code, c.byId['3A2'].code, c.byId['1A4'].code], location.href]; });
     check(JSON.stringify(again) === JSON.stringify(restored) && address === APP, `a plan link ending in ${JSON.stringify(odd.slice(-3))} should still open and leave a clean address, got ${again} at ${address.slice(-40)}`);
   }
-  // a copy of the page opened as a file links to the site, as its own address is a folder on one computer
+  // a copy of the page opened as a file links to the page on the WSLSA website, as its own address is a folder on one computer
   const asFile = await fresh.newPage();
   await asFile.goto(require('url').pathToFileURL(BUILD).href);
-  const fromFile = await asFile.evaluate(() => { document.querySelector('meta[property="og:url"]').content = 'https://example.org/explorer/'; return WSLSA.planUrl(); });
+  const fromFile = await asFile.evaluate(() => WSLSA.planUrl());
   await asFile.close();
-  check(/^https:\/\/example\.org\/explorer\/#[\w-]{14,}$/.test(fromFile), `a page opened as a file should share the address of the site, got ${fromFile}`);
+  check(/^https:\/\/wslsa\.com\.au\/public\/pages\/degree-explorer#[\w-]{14,}$/.test(fromFile), `a page opened as a file should share the address of the page on the WSLSA website, got ${fromFile}`);
   await p2.goto(APP + '#plan=not-valid-base64!!');
   check(await p2.evaluate(() => !!WSLSA.context().key), 'a malformed plan link should fall back gracefully');
   await fresh.close();
@@ -602,7 +603,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(/2026 Handbook/.test(await page.textContent('.hero-note')), 'the first screen should point current students to the 2026 Handbook');
   check(docB.includes('>WesternNow</a> ticket') && docB.includes(WESTERN_NOW.replace(/&/g, '&amp;')) && !/law ?enquiry|mailto:/i.test(docB), 'the PDF disclaimer should link WesternNow');
   const notEndorsed = /not endorsed by the School of Law of Western Sydney University/i;
-  const stuck = /If you get stuck, lodge a (<a [^>]*>)?WesternNow(<\/a>)? ticket.* or contact your Academic Program Advisor/;
+  const stuck = /If you get stuck planning your degree, lodge a (<a [^>]*>)?WesternNow(<\/a>)? ticket.* or contact your Academic Program Advisor/;
   check(notEndorsed.test(docB) && stuck.test(docB), 'every PDF should say it is not endorsed, and where to go when stuck');
   check(notEndorsed.test(await page.textContent('.hero-note')) && stuck.test(await page.textContent('.hero-note')) && await page.isVisible('.hero-note'), 'the first screen should say it is not endorsed, and where to go when stuck');
   check(notEndorsed.test(await page.textContent('#site-foot')) && stuck.test(await page.textContent('#site-foot')), 'the footer should say it is not endorsed, and where to go when stuck');
@@ -641,8 +642,8 @@ async function renderPdf(page, key, mode, orient, file) {
       if (args.has('--samples')) {
         const out = path.join(ROOT, 'samples');
         fs.mkdirSync(out, { recursive: true });
-        // made under the site's own address, so the plan link printed on them opens and no path from this computer is on them
-        const SITE = 'https://wslsa.github.io/degree-pathway-copy/';
+        // made under the address of the explorer's page on the WSLSA website, so the plan link printed on them opens and no path from this computer is on them
+        const SITE = 'https://wslsa.com.au/public/pages/degree-explorer';
         await pdfPage.route(SITE + '**', r => (new URL(r.request().url()).pathname === new URL(SITE).pathname ? r.fulfill({ path: path.join(ROOT, 'dist', 'wslsa-pathway-explorer.html'), contentType: 'text/html; charset=utf-8' }) : r.abort()));
         await pdfPage.goto(SITE);
         await pdfPage.evaluate(() => document.fonts.ready);
@@ -2868,7 +2869,7 @@ async function renderPdf(page, key, mode, orient, file) {
   await as.click('.page-tab[data-page="subjects"]');
   const catRow = code => `#cat-results tbody tr:has(td.c-code:text-is("${code}"))`;
   check(await as.$$eval('#cat-results tbody tr', rs => rs.every(r => r.querySelector('td.c-plan .plan-badge, td.c-plan .assign-btn'))), 'every catalogue row should have a plan action');
-  check(await as.textContent(catRow('LAWS 1003') + ' .plan-badge') === 'In Plan (Y1A) ↗', `a subject in the plan should say where, got "${await as.textContent(catRow('LAWS 1003') + ' .plan-badge')}"`);
+  check((await as.textContent(catRow('LAWS 1003') + ' .plan-badge')).trim() === 'In Plan (Y1A)', `a subject in the plan should say where, got "${await as.textContent(catRow('LAWS 1003') + ' .plan-badge')}"`);
   await as.$eval(catRow('LAWS 1003'), r => r.scrollIntoView({ block: 'center' }));
   await as.click(catRow('LAWS 1003') + ' .plan-badge');
   const inPlanSlot = await codeSlot(as, 'LAWS 1003');
@@ -2897,7 +2898,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check((await headingSkips(as, '#modal-root')).length === 0, 'the window headings should not skip a level');
   await as.click(`.modal .assign-slot[data-slot="${assignRows[0].id}"]`);
   check(await as.evaluate(i => WSLSA.context().byId[i].code, assignRows[0].id) === alt.code && !(await as.$('.modal')), 'choosing a slot should put the subject there and close the window');
-  check(/^In Plan \(Y\d[AS]u?\) ↗$/.test(await as.textContent(catRow(alt.code) + ' .plan-badge')) && await as.evaluate(c => document.activeElement.dataset && document.activeElement.dataset.code === c, alt.code), 'the row should change to In Plan, with focus still on it');
+  check(/^In Plan \(Y\d[AS]u?\)\s*$/.test(await as.textContent(catRow(alt.code) + ' .plan-badge')) && await as.evaluate(c => document.activeElement.dataset && document.activeElement.dataset.code === c, alt.code), 'the row should change to In Plan, with focus still on it');
   check(await as.$eval('#cat-results .table-scroll', t => t.scrollTop) === tableTop, 'assigning should leave the catalogue list where it was');
   check(/assigned to Year/.test(await as.textContent('#toast')) && !!(await as.$('#toast [data-action="undo"]')), 'the toast should confirm and offer Undo');
   await as.click('#toast [data-action="undo"]');
@@ -3837,7 +3838,7 @@ async function renderPdf(page, key, mode, orient, file) {
   check(/^wslsa-plan-backup-/.test((await dlBtn).suggestedFilename()), 'Download Backup should work from More');
   // plan toolbar
   const toolsShown = await calm.$$eval('#section-tools button', b => b.filter(x => x.offsetParent).map(x => x.textContent.trim()));
-  check(JSON.stringify(toolsShown) === JSON.stringify(['↶Undo', '↷Redo', 'Re-Pace / switch load', 'Plan tools']), `the plan toolbar should show only four things, got ${toolsShown.join(', ')}`);
+  check(JSON.stringify(toolsShown) === JSON.stringify(['Undo', 'Redo', 'Re-Pace / switch load', 'Plan tools']), `the plan toolbar should show only four things, got ${toolsShown.join(', ')}`);
   const toolsBtn = '[aria-controls="plan-tools-menu"]';
   await calm.clickRaw(toolsBtn);
   const toolItems = await calm.$$eval('#plan-tools-menu .pop-item', b => b.map(x => x.textContent.trim()));
@@ -4620,6 +4621,337 @@ async function renderPdf(page, key, mode, orient, file) {
   check(hb.errors.length === 0, 'Handbook checks console errors: ' + hb.errors.join('; '));
   await hb.close();
   }
+  }
+
+  if (part('opening')) {
+  // ---------------------------------------------------------------- how the page arrives and opens
+  const html = fs.readFileSync(BUILD, 'utf8');
+  const weight = Math.round(zlib.gzipSync(html).length / 1024);
+  check(weight < 320, `the page should stay light to download, it is ${weight} KB compressed`);
+  check(!/[\u22EF\u2197\u21B6\u21B7]/.test(html), 'a symbol that few fonts have should be drawn as a shape, as looking for a font that has it holds up the whole page');
+  check(!/^[ \t]*\/\/ [^b]/m.test(html) && !/<!--/.test(html), 'the comments of the source files should stay out of the built page');
+  // sent in two halves, as over a slow connection: the top of the page is there first, and stays where it is when the plan comes
+  const half = html.indexOf('<script type="application/json"');
+  const slow = http.createServer((req, res) => {
+    if (req.url !== '/') { res.writeHead(204); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.write(html.slice(0, half));
+    if (!lost) setTimeout(() => res.end(html.slice(half)), 900);
+  });
+  let lost = false;
+  await new Promise(done => slow.listen(0, '127.0.0.1', done));
+  for (const [w, h] of [[390, 844], [820, 1180], [1366, 800]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, reducedMotion: 'reduce' });
+    const p = await ctx.newPage();
+    await p.addInitScript(() => {
+      window.moved = 0;
+      new PerformanceObserver(l => l.getEntries().forEach(e => { window.moved += e.value; })).observe({ type: 'layout-shift', buffered: true });
+    });
+    await p.goto('http://127.0.0.1:' + slow.address().port + '/', { waitUntil: 'commit' });
+    await p.waitForSelector('#loading', { state: 'visible' });
+    const wait = await p.evaluate(() => ({ app: !!window.WSLSA, says: document.querySelector('#loading').innerText.trim(), title: document.querySelector('#hero-title').textContent, cover: document.querySelector('.cover').offsetHeight, rest: ['.stack', '.shelf', '.site-footer', '#enquiry-box'].filter(s => document.querySelector(s) && document.querySelector(s).getClientRects().length), wide: document.documentElement.scrollWidth > innerWidth }));
+    check(!wait.app && wait.says === 'Loading your plan' && wait.title === 'WSLSA Degree Explorer' && !wait.rest.length && !wait.wide, `the page should say that the plan is on its way, and show nothing that is still empty, at ${w} px, got ${JSON.stringify(wait)}`);
+    await p.waitForFunction(() => !!window.WSLSA);
+    await p.waitForTimeout(400);
+    const there = await p.evaluate(() => ({ cover: document.querySelector('.cover').offsetHeight, loading: document.querySelector('#loading').getClientRects().length, plan: document.querySelectorAll('#grid .subj').length, moved: +window.moved.toFixed(3) }));
+    check(there.plan > 0 && !there.loading && Math.abs(there.cover - wait.cover) < 40, `the cover should be about the size it is going to be, at ${w} px it went from ${wait.cover} to ${there.cover}`);
+    check(there.moved < 0.1, `what is on the screen should stay where it is when the plan arrives, at ${w} px it moved by ${there.moved}`);
+    await ctx.close();
+  }
+  // a connection that is lost on the way leaves half a page, which has to say so
+  lost = true;
+  const cutOff = await browser.newContext();
+  const wt = await cutOff.newPage();
+  await wt.clock.install();
+  await wt.goto('http://127.0.0.1:' + slow.address().port + '/', { waitUntil: 'commit' });
+  await wt.waitForSelector('#loading', { state: 'visible' });
+  const early = await wt.innerText('#loading');
+  await wt.clock.fastForward(21000);
+  check(/Loading your plan/.test(early) && /longer than it should.*reload the page/.test(await wt.innerText('#loading')), `a page cut off on the way should ask for a reload, got "${await wt.innerText('#loading')}"`);
+  await cutOff.close();
+  slow.closeAllConnections();
+  slow.close();
+  // without JavaScript, or in a browser that cannot run the explorer, the page says so rather than staying empty
+  const noJs = await browser.newContext({ javaScriptEnabled: false });
+  const off = await noJs.newPage();
+  await off.goto(APP, { waitUntil: 'load' });
+  check(/needs JavaScript, which is switched off/.test(await off.innerText('#loading')) && !/Loading/.test(await off.innerText('#loading')), 'with JavaScript off the page should ask for it');
+  await noJs.close();
+  const stuck = await browser.newContext();
+  const old = await stuck.newPage();
+  await old.route(APP, r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html.replace("document.body.classList.remove('is-loading');", "$&throw new Error('not supported here');") }));
+  await old.goto(APP, { waitUntil: 'load' });
+  check(/could not start/.test(await old.innerText('#loading')) && await old.isVisible('#loading') && await old.isHidden('.stack'), 'an explorer that cannot start should say what to do');
+  await stuck.close();
+  // the fonts are fetched after the plan on a first visit, and are there from the start on the next
+  const faces = await browser.newContext({ reducedMotion: 'reduce' });
+  await faces.route(/fonts\.googleapis\.com/, r => r.fulfill({ contentType: 'text/css', body: '' }));
+  await faces.addInitScript(() => {
+    let app;
+    Object.defineProperty(window, 'WSLSA', { get: () => app, set: v => { app = v; window.classThen = document.documentElement.className; } });
+  });
+  for (const [visit, then] of [['first', ''], ['second', 'takes-fonts']]) {
+    const p = await faces.newPage();
+    await p.goto(APP, { waitUntil: 'load' });
+    const taken = await p.waitForFunction(() => { const l = [...document.querySelectorAll('link[href*="fonts.googleapis"][rel="stylesheet"]')]; return l.length === 2 && l.every(x => x.media === 'all'); }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+    check(await p.evaluate(() => window.classThen) === then && taken, `on the ${visit} visit the fonts should come ${then ? 'at once' : 'after the plan'}, got "${await p.evaluate(() => window.classThen)}" and ${taken}`);
+    await p.close();
+  }
+  await faces.close();
+
+  // ---------------------------------------------------------------- a long table arrives a screenful at a time
+  const tb = await newPage(browser, { viewport: { width: 1366, height: 800 } });
+  await tb.goto(APP);
+  await tb.evaluate(() => WSLSA.select('2788|T046'));
+  const rows = await tb.evaluate(() => {
+    const at = () => Array.from(document.querySelectorAll('table.cat th')).map(t => Math.round(t.getBoundingClientRect().left)).join(',');
+    const count = () => document.querySelectorAll('#cat-results tbody tr').length;
+    document.querySelector('.page-tab[data-page="subjects"]').click();
+    const r = { first: count(), columns: at(), room: document.querySelector('.table-scroll').clientHeight, drawn: document.querySelector('table.cat').offsetHeight };
+    return new Promise(done => {
+      const look = () => {
+        if (document.querySelector('#cat-results [aria-busy]')) { setTimeout(look, 20); return; }
+        r.all = Array.from(document.querySelectorAll('#cat-results td.c-code')).map(t => t.textContent).join() === WSLSA.context().deg.catalogue.map(c => c.code).join();
+        r.still = at() === r.columns;
+        done(r);
+      };
+      look();
+    });
+  });
+  check(rows.first < 60 && rows.drawn > rows.room && rows.all && rows.still, `the subjects in view should be drawn first, and the rest should follow without moving the columns, got ${JSON.stringify(rows)}`);
+  // on a phone each title is read between its code and the plan column, without scrolling the table sideways
+  for (const w of [320, 390, 430]) {
+    await tb.setViewportSize({ width: w, height: 800 });
+    const cut = await tb.$$eval('#cat-results tbody tr', trs => trs.filter(tr => {
+      const words = document.createRange();
+      words.selectNodeContents(tr.cells[1]);
+      return words.getBoundingClientRect().right > tr.querySelector('.c-plan').getBoundingClientRect().left + 1;
+    }).map(tr => tr.cells[1].textContent));
+    check(cut.length === 0, `at ${w} px the plan column should cover no title, it covers ${cut.length}, e.g. ${cut[0]}`);
+  }
+  // a tooltip opens to the side that has room, and never makes the page wider than the screen
+  await tb.click('.page-tab[data-page="plan"]');
+  await tb.click('#legend-box > summary');
+  for (const w of [320, 390, 430]) {
+    await tb.setViewportSize({ width: w, height: 800 });
+    const pills = tb.locator('.lg-camp .pill[data-tip]:visible');
+    const wide = [];
+    for (let i = 0; i < await pills.count(); i++) {
+      await pills.nth(i).hover();
+      if (await tb.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) wide.push(await pills.nth(i).textContent());
+    }
+    check(wide.length === 0, `at ${w} px no campus tooltip should widen the page, got ${wide.join(', ')}`);
+  }
+  check(tb.errors.length === 0, 'table checks console errors: ' + tb.errors.join('; '));
+  await tb.close();
+
+  // ---------------------------------------------------------------- the Back button of a phone
+  const watched = async opts => {
+    const ctx = await browser.newContext(Object.assign({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }, opts));
+    const p = await ctx.newPage();
+    p.errors = [];
+    p.on('pageerror', e => p.errors.push(e.message));
+    await p.addInitScript(() => {
+      localStorage.setItem('wslsa-2027-tour-dismissed', '1');
+      const Own = window.CloseWatcher;
+      window.watching = new Set();
+      window.CloseWatcher = class extends Own {
+        constructor() { super(); window.watching.add(this); this.addEventListener('close', () => window.watching.delete(this)); }
+        destroy() { window.watching.delete(this); super.destroy(); }
+      };
+      // what the browser does when Back is pressed: it asks what is open to close, and leaves the page if nothing is
+      window.pressBack = () => { const w = [...window.watching].pop(); if (w) w.requestClose(); return !!w; };
+    });
+    await p.goto(APP);
+    return p;
+  };
+  const bk = await watched({ hasTouch: true, isMobile: true });
+  const nothing = () => bk.evaluate(() => !document.querySelector('#modal-root .modal, #top-actions.is-open, .pop-menu:not([hidden]), #enq-card:not([hidden]), #mover:not([hidden]), #tour:not([hidden])') && !document.querySelector('#app').inert);
+  const openLlb = p => p.evaluate(() => Array.from(document.querySelectorAll('#grid .subj button')).find(b => /Select LLB/.test(b.textContent)).click());
+  const opened = {
+    'a window': () => openLlb(bk),
+    'the menu': () => bk.clickRaw('.top-menu-btn'),
+    'the Law support box': () => bk.clickRaw('.enq-pill'),
+    'Plan tools': () => bk.clickRaw('.plan-tools .pop-btn'),
+    'the tour': () => bk.evaluate(() => document.querySelector('[data-action="tour-start"]').click()),
+    'the Move subjects panel': async () => { await bk.clickRaw('.plan-tools .pop-btn'); await bk.click('.plan-tools [data-action^="mover"]'); },
+  };
+  for (const [what, open] of Object.entries(opened)) {
+    await open();
+    await bk.waitForTimeout(60);
+    const was = await nothing();
+    const taken = await bk.evaluate(() => window.pressBack());
+    await bk.waitForTimeout(60);
+    check(!was && taken && await nothing() && await bk.evaluate(() => window.watching.size === 0), `Back with ${what} open should close it and stay on the page`);
+  }
+  // closed by its own button there is nothing left for Back to close, so the next press leaves as it always has
+  await openLlb(bk);
+  await bk.clickRaw('#modal-root .modal-x');
+  await bk.waitForTimeout(60);
+  check(await nothing() && !(await bk.evaluate(() => window.pressBack())), 'a window closed by its button should leave nothing for Back to close');
+  // Esc on a keyboard is one step as well, not two
+  await bk.clickRaw('.plan-tools .pop-btn');
+  await bk.click('.plan-tools [data-action^="mover"]');
+  await openLlb(bk);
+  await bk.waitForTimeout(60);
+  await bk.keyboard.press('Escape');
+  await bk.waitForTimeout(60);
+  check(await bk.isVisible('#mover') && !(await bk.$('#modal-root .modal')) && await bk.evaluate(() => window.watching.size === 1), 'Esc should close the window and leave the panel under it open');
+  await bk.evaluate(() => window.pressBack());
+  // going back a page takes the window that was open on it along
+  await bk.clickRaw('.page-tab[data-page="checks"]');
+  await bk.evaluate(() => document.querySelector('[data-action="export-open"]').click());
+  await bk.goBack();
+  await bk.waitForTimeout(100);
+  check(await bk.evaluate(() => document.body.dataset.page) === 'plan' && await nothing() && await bk.evaluate(() => window.watching.size === 0), 'going back a page should close the window opened on the page before');
+  check(bk.errors.length === 0, 'Back button console errors: ' + bk.errors.join('; '));
+  await bk.context().close();
+  const desk = await watched({});
+  await openLlb(desk);
+  await desk.waitForTimeout(60);
+  check(await desk.evaluate(() => window.watching.size === 0), 'with a mouse the window should be closed by Esc alone');
+  await desk.context().close();
+
+  // the tour only names what the menu holds
+  const names = /Plan tools holds the ([^.]*)\./.exec(html);
+  const tl = await newPage(browser);
+  await tl.goto(APP);
+  const holds = await tl.textContent('.plan-tools .pop-menu');
+  check(!!names && [/Move subjects/, /Pin snapshot/, /transfer/i, /custom/i].every(x => x.test(names[1]) && x.test(holds)) && (!/Auto-fill/.test(names[1]) || /Auto-fill/.test(holds)), `the tour should name the tools that are there, it says "${names && names[1]}" and there are ${holds}`);
+  await tl.close();
+  }
+
+  if (part('website')) {
+  // ---------------------------------------------------------------- the explorer's page on the WSLSA website
+  const built = fs.readFileSync(BUILD, 'utf8').replace(/\r\n/g, '\n');
+  const code = fs.readFileSync(path.join(ROOT, 'dist', 'wslsa-website-page.txt'), 'utf8');
+  const packed = /atob\(`([\w+/=\s]+)`\)/.exec(code);
+  check(!!packed && zlib.gunzipSync(Buffer.from(packed[1], 'base64')).toString('utf8') === built, 'the code for the WSLSA website should hold the explorer exactly as it is built');
+  check(!/wslsa\.github\.io/.test(built + code), 'nothing in the explorer should lead to its old address');
+  check((code.match(/<\/?script/g) || []).length === 2 && !/<script>[^]*<[^]*<\/script>/.test(code), 'the script for the WSLSA website should have no markup in it, as an editor could change it');
+  const OWN = 'https://wslsa.com.au/public/pages/degree-explorer';
+  check(built.includes(`<meta property="og:url" content="${OWN}">`) && code.includes(OWN), 'the explorer should know the address of its page on the WSLSA website');
+
+  // a page as the website makes it: the menu, the trail and title, the narrow column that cuts off what is wider, and the footer
+  const around = (inner, page) => '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Degree Explorer</title>' +
+    '<style>*{box-sizing:border-box}body{margin:0;font:16px Arial}button{background:lime!important}.hidden{display:none}.site-nav{height:70px;border-bottom:1px solid #ddd}.column{max-width:1152px;margin:0 auto;padding:32px 48px}.cut{overflow:auto}.page-content{padding-bottom:15px}footer{height:221px}</style></head><body>' +
+    '<nav class="site-nav"><a id="site-menu" href="#">About</a><div data-dropdown-menu="about" class="hidden"><a href="/public/pages/about-us">About us</a></div></nav>' +
+    '<main class="page-container"><div class="page-content"><div class="block"><nav>WSLSA</nav><div class="thq-site-heading">Degree Explorer</div></div><div class="block"><div class="column"><div class="cut">' + inner + '</div></div></div></div></main><footer>WSLSA</footer>' +
+    '<script>const menu=document.querySelector("[data-dropdown-menu]");document.addEventListener("click",e=>{e.target.id==="site-menu"?menu.classList.toggle("hidden"):menu.classList.add("hidden")})</script></body></html>';
+  const site = http.createServer((req, res) => {
+    const at = req.url.split('?')[0];
+    if (!at.startsWith('/public/pages/')) { res.writeHead(204); res.end(); return; }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(around(at.endsWith('/damaged') ? code.replace(packed[1], packed[1].slice(0, 9000)) : code));
+  });
+  await new Promise(done => site.listen(0, '127.0.0.1', done));
+  const HOME = 'http://127.0.0.1:' + site.address().port + '/public/pages/degree-explorer';
+  const inside = async p => {
+    await p.waitForSelector('#wslsa-degree-explorer iframe');
+    const f = await (await p.$('#wslsa-degree-explorer iframe')).contentFrame();
+    await f.waitForFunction(() => !!window.WSLSA && document.readyState === 'complete');
+    return f;
+  };
+  for (const [w, h] of [[1366, 800], [390, 844], [844, 390]]) {
+    const p = await newPage(browser, { viewport: { width: w, height: h } });
+    await p.goto(HOME);
+    const f = await inside(p);
+    const lie = await p.evaluate(() => {
+      const r = document.querySelector('#wslsa-degree-explorer iframe').getBoundingClientRect();
+      const d = document.documentElement;
+      return { left: r.left, top: r.top, wide: r.width === d.clientWidth, bottom: r.bottom, sideways: d.scrollWidth > d.clientWidth, title: document.querySelector('.thq-site-heading').getClientRects().length, says: document.querySelector('#wslsa-degree-explorer').innerText.trim() };
+    });
+    check(lie.left === 0 && lie.top === 70 && lie.wide && !lie.sideways && lie.bottom === (h > 500 ? h : 70 + h), `the explorer should fill the window under the menu at ${w}x${h}, got ${JSON.stringify(lie)}`);
+    check(!lie.title && !lie.says, `the title and the waiting text should be gone once the explorer is there at ${w}x${h}`);
+    check(await f.evaluate(() => document.querySelectorAll('#grid .subj').length > 20 && getComputedStyle(document.querySelector('.page-tab')).backgroundColor !== 'rgb(0, 255, 0)'), `the plan should be shown in its own styles at ${w}x${h}`);
+    check(p.errors.length === 0, `website page console errors at ${w}x${h}: ` + p.errors.join('; '));
+    await p.context().close();
+  }
+
+  // plan links lead to the page a student is on, and open there
+  const ws = await newPage(browser);
+  await ws.goto(HOME + '?utm_source=mail');
+  let ex = await inside(ws);
+  await ex.evaluate(() => { WSLSA.select('2788|T046'); document.querySelector('#year-1 .tick').click(); });
+  const shared = await ex.evaluate(() => ({ url: WSLSA.planUrl(), text: WSLSA.linkText(), pdf: WSLSA.buildPrintDoc({ mode: 'A' }) }));
+  check(shared.url.startsWith(HOME + '#') && shared.pdf.includes('>' + HOME + '#'), `a plan link and the PDF should give the address of the page, got ${shared.url.slice(0, 90)}`);
+  await ws.goto(HOME);
+  ex = await inside(ws);
+  check(await ex.evaluate(() => WSLSA.linkText()) === shared.text, 'the plan should be there again on the next visit');
+  for (const link of [shared.url, shared.url.replace('#', '?#')]) {
+    const p = await newPage(browser);
+    await p.goto(link);
+    const f = await inside(p);
+    check(await f.evaluate(() => WSLSA.linkText()) === shared.text && p.url() === HOME, `a plan link should open the plan and leave a clean address, got ${p.url().slice(-40)}`);
+    await p.context().close();
+  }
+  await ex.evaluate(() => WSLSA.select('2848|BASE'));
+  await ws.evaluate(u => { location.href = u; }, shared.url);
+  await ex.waitForFunction(t => WSLSA.linkText() === t, shared.text);
+  check(ws.url() === HOME && /Plan opened from the link/.test(await ex.textContent('#toast')), 'a plan link opened on the page itself should open the plan as well');
+
+  // Back goes from page to page of the explorer, whatever the menu of the website adds to the history
+  const shows = () => ex.evaluate(() => document.body.dataset.page);
+  await ex.click('.page-tab[data-page="checks"]');
+  await ws.click('#site-menu');
+  check(await shows() === 'checks' && await ws.isVisible('[data-dropdown-menu]'), 'opening a menu of the website should leave the explorer on its page');
+  await ex.click('#advisory');
+  check(await ws.isHidden('[data-dropdown-menu]'), 'pressing the explorer should close an open menu of the website');
+  await ws.goBack();
+  await ws.waitForTimeout(100);
+  check(await shows() === 'checks', 'the step of the menu should not be one of the explorer');
+  await ws.goBack();
+  await ws.waitForTimeout(100);
+  check(await shows() === 'plan' && ws.url().startsWith(HOME), `Back should go from Checks to the plan, got ${await shows()}`);
+  await ws.goForward();
+  await ws.waitForTimeout(100);
+  await ws.reload();
+  ex = await inside(ws);
+  check(await shows() === 'checks', 'a reload should stay on the page it was on');
+  await ex.click('.page-tab[data-page="plan"]');
+
+  // the website's footer is there at the end of the explorer, and what is around the explorer stays put otherwise
+  const down = () => ws.evaluate(() => Math.round(window.scrollY));
+  await ex.evaluate(() => window.scrollTo(0, 1e6));
+  await ws.evaluate(() => window.scrollTo(0, 1e6));
+  check(await down() > 150, 'the footer of the website should be within reach at the end of the explorer');
+  await ex.evaluate(() => window.scrollBy(0, -500));
+  await ws.waitForTimeout(150);
+  check(await down() === 0, `scrolling the explorer again should bring its top back, the page is at ${await down()}`);
+  await ex.evaluate(() => document.querySelector('#year-3').scrollIntoView({ block: 'start' }));
+  await ws.waitForTimeout(100);
+  check(await down() === 0 && await ex.evaluate(() => window.scrollY > 300), 'a jump to a year should move the explorer alone');
+
+  // the print shortcut prints the plan from either place, as the browser would print a screenful of it
+  await ex.evaluate(() => { window.printed = 0; window.print = () => { window.printed++; }; });
+  await ex.click('#grid-q');
+  await ws.keyboard.press('Control+p');
+  await ws.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', metaKey: true, cancelable: true })));
+  check(await ex.evaluate(() => window.printed) === 2, `the print shortcut should print the plan, it did so ${await ex.evaluate(() => window.printed)} time(s)`);
+  check(ws.errors.length === 0, 'website page console errors: ' + ws.errors.join('; '));
+  await ws.context().close();
+
+  // the website has an address at TidyHQ too, which is not the one to give out
+  const tidy = await newPage(browser);
+  await tidy.route('https://wslsamembers.tidyhq.com/**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: around(code) }));
+  await tidy.goto('https://wslsamembers.tidyhq.com/public/pages/degree-explorer');
+  const fromTidy = await (await inside(tidy)).evaluate(() => WSLSA.planUrl());
+  check(fromTidy.startsWith(OWN + '#'), `a plan link made at the TidyHQ address should lead to the website, got ${fromTidy.slice(0, 80)}`);
+  await tidy.context().close();
+
+  // a browser that cannot unpack the explorer, and code that was cut short, both say what to do
+  const older = await newPage(browser);
+  await older.addInitScript(() => { delete window.DecompressionStream; });
+  await older.goto(HOME);
+  check(/too old.*up-to-date version of Chrome, Edge, Firefox or Safari/.test(await older.innerText('#wslsa-degree-explorer')), 'a browser that cannot open the explorer should be told so');
+  await older.context().close();
+  const cut = await newPage(browser);
+  await cut.goto(HOME.replace('degree-explorer', 'damaged'));
+  await cut.waitForFunction(() => /could not start/.test(document.querySelector('#wslsa-degree-explorer').innerText), null, { timeout: 5000 }).catch(() => { /* reported below */ });
+  check(/could not start\. Please reload/.test(await cut.innerText('#wslsa-degree-explorer')), 'code that was cut short should say that the explorer could not start');
+  await cut.context().close();
+  site.closeAllConnections();
+  site.close();
   }
 
   await browser.close();

@@ -1,0 +1,83 @@
+<!-- WSLSA Degree Explorer
+The code of the explorer's page on the WSLSA website, https://wslsa.com.au/public/pages/degree-explorer
+Paste all of it into the Source editor of that page in TidyHQ, in place of anything that is there, and save the page.
+It is made from the degree-pathway-copy repository by scripts/build_app.py, so a change is made there and the new code is pasted here. -->
+<style type="text/css">
+/* the explorer has the whole width of the page under the menu, and has its own name at the top */
+body *:has(#wslsa-degree-explorer) { width: 100% !important; max-width: none !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+.page-content > *:has(.thq-site-heading):not(:has(#wslsa-degree-explorer)) { display: none !important; }
+/* it fills the window under the menu, which is --under px high. A phone on its side has little room there, so it can be scrolled to the top of the window */
+#wslsa-degree-explorer { position: relative; box-sizing: border-box; height: calc(100vh - var(--under, 71px)); min-height: min(480px, 100vh); height: calc(100svh - var(--under, 71px)); min-height: min(480px, 100svh); background: #7D0028; }
+#wslsa-degree-explorer p { margin: 0; padding: 32px 24px; color: #fff; font: 400 17px/1.5 "Segoe UI", Arial, sans-serif; }
+#wslsa-degree-explorer iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; margin: 0; border: 0; }
+</style>
+<div id="wslsa-degree-explorer"><p>Loading the Degree Explorer</p></div>
+<script>
+(function () {
+  var box = document.getElementById('wslsa-degree-explorer');
+  // written without any markup in it, as the editor and the website both read this code again before it is a page
+  function say(words) {
+    var line = document.createElement('p');
+    line.textContent = words;
+    box.textContent = '';
+    box.appendChild(line);
+  }
+
+  function measure() { box.style.setProperty('--under', Math.round(box.getBoundingClientRect().top + window.pageYOffset) + 'px'); }
+  measure();
+  window.addEventListener('resize', measure);
+  window.addEventListener('load', measure);
+
+  function settle(inside) {
+    var root = inside.document.documentElement;
+    // The page around the explorer is there to be scrolled once the end of the explorer is reached, and goes back to its place when
+    // the explorer is scrolled again, as its top would be out of sight otherwise
+    inside.addEventListener('scroll', function () {
+      var place = Math.max(0, Math.round(box.getBoundingClientRect().bottom + window.pageYOffset - window.innerHeight));
+      if (window.pageYOffset > place && root.scrollHeight - 4 > inside.pageYOffset + inside.innerHeight) window.scrollTo(0, place);
+    }, { passive: true });
+    // a jump to a subject moves the explorer, and leaves the page around it where it is
+    var jump = inside.Element.prototype.scrollIntoView;
+    inside.Element.prototype.scrollIntoView = function () {
+      var at = window.pageYOffset;
+      jump.apply(this, arguments);
+      window.scrollTo(0, at);
+    };
+    // an open menu of the website closes when the explorer is pressed, as it does for the rest of the page
+    inside.addEventListener('pointerdown', function () {
+      if (document.querySelector('[data-dropdown-menu]:not(.hidden)')) document.body.click();
+    });
+    // the browser would print this page with one screenful of the explorer on it, so the print shortcut prints the student's plan
+    [window, inside].forEach(function (w) {
+      w.addEventListener('keydown', function (ev) {
+        if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || String(ev.key).toLowerCase() !== 'p') return;
+        ev.preventDefault();
+        inside.focus();
+        inside.print();
+      });
+    });
+  }
+
+  function open(page) {
+    var frame = document.createElement('iframe');
+    frame.title = 'WSLSA Degree Explorer';
+    frame.addEventListener('load', function () { settle(frame.contentWindow); });
+    frame.srcdoc = page;
+    box.textContent = '';
+    box.appendChild(frame);
+  }
+
+  if (!window.DecompressionStream) {
+    say('This browser is too old for the Degree Explorer. Please open this page in an up-to-date version of Chrome, Edge, Firefox or Safari.');
+    return;
+  }
+  // the whole explorer, packed so that it can be pasted and so that it loads sooner
+  new Promise(function (done) {
+    var text = atob(`
+@@PACKED@@
+`);
+    var bytes = Uint8Array.from(text, function (c) { return c.charCodeAt(0); });
+    done(new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  }).then(open).catch(function () { say('The Degree Explorer could not start. Please reload the page.'); });
+})();
+</script>
